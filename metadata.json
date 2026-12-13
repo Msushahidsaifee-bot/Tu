@@ -1,0 +1,6 @@
+{
+  "name": "WebForge",
+  "description": "Mobile web IDE with syntax-highlighted code editor, local HTTP and PHP server, SQLite database integration, Git client, and live DevTools preview.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

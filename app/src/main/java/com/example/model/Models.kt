@@ -168,7 +168,8 @@ enum class AiOperator(
 data class AiProviderProfile(
     val apiKey: String = "",
     val model: String = "",
-    val baseUrl: String = ""
+    val baseUrl: String = "",
+    val customModels: List<String> = emptyList()
 )
 
 data class AppSettings(

@@ -155,6 +155,8 @@ fun WebForgeApp(vm: WebForgeViewModel = viewModel()) {
                             onRevertAgentChanges = vm::revertAgentChanges,
                             onOpenFileByPath = vm::openFileByRelativePath,
                             onSaveAiOperatorConfig = vm::updateAiOperatorConfig,
+                            onAddCustomAiModel = vm::addCustomAiModel,
+                            onRemoveCustomAiModel = vm::removeCustomAiModel,
                             onUpdateAutoSwitchAi = vm::updateAutoSwitchAiProvider,
                             onTestAiConnection = vm::testAiOperatorConnection,
                             onExitProject = {
@@ -269,6 +271,8 @@ fun WebForgeApp(vm: WebForgeViewModel = viewModel()) {
                         onUpdateDarkThemeMode = vm::updateDarkThemeMode,
                         onUpdateLanguage = vm::updateLanguage,
                         onUpdateAiOperatorConfig = vm::updateAiOperatorConfig,
+                        onAddCustomAiModel = vm::addCustomAiModel,
+                        onRemoveCustomAiModel = vm::removeCustomAiModel,
                         onUpdateAutoSwitchAiProvider = vm::updateAutoSwitchAiProvider,
                         onTestAiConnection = vm::testAiOperatorConnection
                     )

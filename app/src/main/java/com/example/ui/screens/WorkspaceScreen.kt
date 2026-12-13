@@ -117,6 +117,8 @@ fun WorkspaceScreen(
     onRevertAgentChanges: () -> Unit,
     onOpenFileByPath: (String) -> Unit,
     onSaveAiOperatorConfig: (AiOperator, String, String, String) -> Unit,
+    onAddCustomAiModel: (AiOperator, String) -> Unit = { _, _ -> },
+    onRemoveCustomAiModel: (AiOperator, String) -> Unit = { _, _ -> },
     onUpdateAutoSwitchAi: (Boolean) -> Unit,
     onTestAiConnection: (AiOperator, String, String, String, (Result<String>) -> Unit) -> Unit,
     onExitProject: () -> Unit,
@@ -656,6 +658,8 @@ fun WorkspaceScreen(
                     onClearAgentSession = onClearAgentSession,
                     onRevertAgentChanges = onRevertAgentChanges,
                     onSaveAiOperatorConfig = onSaveAiOperatorConfig,
+                    onAddCustomAiModel = onAddCustomAiModel,
+                    onRemoveCustomAiModel = onRemoveCustomAiModel,
                     onUpdateAutoSwitchAi = onUpdateAutoSwitchAi,
                     onTestAiConnection = onTestAiConnection,
                     onShowMessage = onShowMessage

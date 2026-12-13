@@ -30,6 +30,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
@@ -46,6 +47,7 @@ import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -112,6 +114,8 @@ fun AiAgentDrawerContent(
     onOpenChangedFile: (String) -> Unit,
     onOpenPreview: () -> Unit,
     onSaveOperatorConfig: (AiOperator, String, String, String) -> Unit,
+    onAddCustomModel: (AiOperator, String) -> Unit = { _, _ -> },
+    onRemoveCustomModel: (AiOperator, String) -> Unit = { _, _ -> },
     onUpdateAutoSwitch: (Boolean) -> Unit,
     onTestConnection: (AiOperator, String, String, String, (Result<String>) -> Unit) -> Unit
 ) {
@@ -119,9 +123,12 @@ fun AiAgentDrawerContent(
     var activeChatTab by remember { mutableStateOf(AiChatTab.CHAT) }
     var railExpanded by remember { mutableStateOf(true) }
     var promptInput by remember { mutableStateOf("") }
+    var chatModelMenuOpen by remember { mutableStateOf(false) }
+    var showChatAddCustomModel by remember { mutableStateOf(false) }
 
     val operator = settings.selectedAiOperator
     val profile = settings.activeAiProfile
+    val savedCustomModels = settings.aiProfiles[operator.name]?.customModels.orEmpty()
     val hasKey = profile.apiKey.isNotBlank()
     val listState = rememberLazyListState()
 
@@ -353,12 +360,119 @@ fun AiAgentDrawerContent(
                                 HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
                                 Spacer(modifier = Modifier.height(10.dp))
 
-                                // Status Header + Real-Time Execution Feed
-                                Text(
-                                    text = "Status",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
+                                // Status Header + Quick Model Switcher Pill
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Status",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Box {
+                                        Surface(
+                                            onClick = { chatModelMenuOpen = true },
+                                            shape = CircleShape,
+                                            color = MaterialTheme.colorScheme.surfaceVariant,
+                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
+                                            modifier = Modifier.testTag("chat_model_switcher")
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = profile.model,
+                                                    fontFamily = JetBrainsMono,
+                                                    fontSize = 11.sp,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.width(128.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Icon(
+                                                    imageVector = Icons.Default.ExpandMore,
+                                                    contentDescription = "Switch AI model",
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                            }
+                                        }
+                                        DropdownMenu(
+                                            expanded = chatModelMenuOpen,
+                                            onDismissRequest = { chatModelMenuOpen = false }
+                                        ) {
+                                            if (savedCustomModels.isNotEmpty()) {
+                                                DropdownMenuItem(
+                                                    text = {
+                                                        Text(
+                                                            "Custom Models",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = MaterialTheme.colorScheme.primary
+                                                        )
+                                                    },
+                                                    enabled = false,
+                                                    onClick = {}
+                                                )
+                                                savedCustomModels.forEach { custom ->
+                                                    DropdownMenuItem(
+                                                        text = { Text(custom, fontFamily = JetBrainsMono, fontSize = 12.sp) },
+                                                        onClick = {
+                                                            chatModelMenuOpen = false
+                                                            onSaveOperatorConfig(
+                                                                operator,
+                                                                profile.apiKey,
+                                                                custom,
+                                                                profile.baseUrl
+                                                            )
+                                                        }
+                                                    )
+                                                }
+                                                HorizontalDivider()
+                                            }
+                                            operator.suggestedModels.forEach { preset ->
+                                                DropdownMenuItem(
+                                                    text = { Text(preset, fontFamily = JetBrainsMono, fontSize = 12.sp) },
+                                                    onClick = {
+                                                        chatModelMenuOpen = false
+                                                        onSaveOperatorConfig(
+                                                            operator,
+                                                            profile.apiKey,
+                                                            preset,
+                                                            profile.baseUrl
+                                                        )
+                                                    }
+                                                )
+                                            }
+                                            if (operator.suggestedModels.isNotEmpty()) {
+                                                HorizontalDivider()
+                                            }
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        "Add Custom Model...",
+                                                        color = MaterialTheme.colorScheme.primary,
+                                                        fontWeight = FontWeight.SemiBold
+                                                    )
+                                                },
+                                                leadingIcon = {
+                                                    Icon(
+                                                        Icons.Default.Add,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.primary
+                                                    )
+                                                },
+                                                onClick = {
+                                                    chatModelMenuOpen = false
+                                                    showChatAddCustomModel = true
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
                                     text = when {
@@ -622,6 +736,8 @@ fun AiAgentDrawerContent(
                         AiOperatorSettingsPanel(
                             settings = settings,
                             onSave = onSaveOperatorConfig,
+                            onAddCustomModel = onAddCustomModel,
+                            onRemoveCustomModel = onRemoveCustomModel,
                             onUpdateAutoSwitch = onUpdateAutoSwitch,
                             onTestConnection = onTestConnection
                         )
@@ -630,12 +746,25 @@ fun AiAgentDrawerContent(
             }
         }
     }
+
+    if (showChatAddCustomModel) {
+        AddCustomModelDialog(
+            operator = operator,
+            onDismiss = { showChatAddCustomModel = false },
+            onConfirm = { newModel ->
+                showChatAddCustomModel = false
+                onAddCustomModel(operator, newModel)
+            }
+        )
+    }
 }
 
 @Composable
 private fun AiOperatorSettingsPanel(
     settings: AppSettings,
     onSave: (AiOperator, String, String, String) -> Unit,
+    onAddCustomModel: (AiOperator, String) -> Unit,
+    onRemoveCustomModel: (AiOperator, String) -> Unit,
     onUpdateAutoSwitch: (Boolean) -> Unit,
     onTestConnection: (AiOperator, String, String, String, (Result<String>) -> Unit) -> Unit
 ) {
@@ -651,8 +780,11 @@ private fun AiOperatorSettingsPanel(
     var showKey by remember { mutableStateOf(false) }
     var opMenuOpen by remember { mutableStateOf(false) }
     var modelMenuOpen by remember { mutableStateOf(false) }
+    var showAddCustomDialog by remember { mutableStateOf(false) }
     var isTesting by remember { mutableStateOf(false) }
     var testMessage by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+
+    val savedCustomModels = settings.aiProfiles[selectedOp.name]?.customModels.orEmpty()
 
     Column(
         modifier = Modifier
@@ -709,7 +841,7 @@ private fun AiOperatorSettingsPanel(
                     }
                 }
 
-                // Model / Agent Field + Preset Dropdown
+                // Model / Agent Field + Built-in & Custom Model Dropdown
                 Box {
                     OutlinedTextField(
                         value = modelName,
@@ -717,10 +849,11 @@ private fun AiOperatorSettingsPanel(
                         label = { Text("Model / Agent") },
                         leadingIcon = { Icon(Icons.Default.Code, contentDescription = null, modifier = Modifier.size(18.dp)) },
                         trailingIcon = {
-                            if (selectedOp.suggestedModels.isNotEmpty()) {
-                                IconButton(onClick = { modelMenuOpen = true }) {
-                                    Icon(Icons.Default.ExpandMore, contentDescription = "Pick suggested model")
-                                }
+                            IconButton(
+                                onClick = { modelMenuOpen = true },
+                                modifier = Modifier.testTag("ai_model_dropdown_button")
+                            ) {
+                                Icon(Icons.Default.ExpandMore, contentDescription = "Pick or add model")
                             }
                         },
                         singleLine = true,
@@ -732,15 +865,145 @@ private fun AiOperatorSettingsPanel(
                         expanded = modelMenuOpen,
                         onDismissRequest = { modelMenuOpen = false }
                     ) {
-                        selectedOp.suggestedModels.forEach { preset ->
+                        if (savedCustomModels.isNotEmpty()) {
                             DropdownMenuItem(
-                                text = { Text(preset, fontFamily = JetBrainsMono, fontSize = 12.sp) },
-                                onClick = {
-                                    modelName = preset
-                                    modelMenuOpen = false
-                                }
+                                text = {
+                                    Text(
+                                        "Custom Models",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                },
+                                enabled = false,
+                                onClick = {}
                             )
+                            savedCustomModels.forEach { custom ->
+                                DropdownMenuItem(
+                                    text = { Text(custom, fontFamily = JetBrainsMono, fontSize = 12.sp) },
+                                    trailingIcon = {
+                                        IconButton(
+                                            onClick = {
+                                                onRemoveCustomModel(selectedOp, custom)
+                                                if (modelName == custom) {
+                                                    modelName = selectedOp.defaultModel
+                                                }
+                                            },
+                                            modifier = Modifier.size(24.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Default.Close,
+                                                contentDescription = "Remove custom model",
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                        }
+                                    },
+                                    onClick = {
+                                        modelName = custom
+                                        modelMenuOpen = false
+                                    }
+                                )
+                            }
+                            HorizontalDivider()
                         }
+                        if (selectedOp.suggestedModels.isNotEmpty()) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        "Suggested Models",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                },
+                                enabled = false,
+                                onClick = {}
+                            )
+                            selectedOp.suggestedModels.forEach { preset ->
+                                DropdownMenuItem(
+                                    text = { Text(preset, fontFamily = JetBrainsMono, fontSize = 12.sp) },
+                                    onClick = {
+                                        modelName = preset
+                                        modelMenuOpen = false
+                                    }
+                                )
+                            }
+                            HorizontalDivider()
+                        }
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    "Add Custom Model...",
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Default.Add,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            },
+                            onClick = {
+                                modelMenuOpen = false
+                                showAddCustomDialog = true
+                            }
+                        )
+                    }
+                }
+
+                // Quick Custom Model Action + Saved Custom Models Chips
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    item {
+                        FilterChip(
+                            selected = modelName !in selectedOp.suggestedModels && modelName.isNotBlank(),
+                            onClick = { showAddCustomDialog = true },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Default.Add,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
+                            label = {
+                                Text(
+                                    "Custom Model",
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            },
+                            modifier = Modifier.testTag("add_custom_model_button")
+                        )
+                    }
+                    items(savedCustomModels) { customId ->
+                        FilterChip(
+                            selected = modelName == customId,
+                            onClick = { modelName = customId },
+                            label = {
+                                Text(
+                                    customId,
+                                    fontFamily = JetBrainsMono,
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            trailingIcon = {
+                                Icon(
+                                    Icons.Default.Close,
+                                    contentDescription = "Remove $customId",
+                                    modifier = Modifier
+                                        .size(14.dp)
+                                        .clickable {
+                                            onRemoveCustomModel(selectedOp, customId)
+                                            if (modelName == customId) {
+                                                modelName = selectedOp.defaultModel
+                                            }
+                                        }
+                                )
+                            }
+                        )
                     }
                 }
 
@@ -892,6 +1155,70 @@ private fun AiOperatorSettingsPanel(
 
         Spacer(modifier = Modifier.height(16.dp))
     }
+
+    if (showAddCustomDialog) {
+        AddCustomModelDialog(
+            operator = selectedOp,
+            onDismiss = { showAddCustomDialog = false },
+            onConfirm = { newModel ->
+                showAddCustomDialog = false
+                modelName = newModel
+                onAddCustomModel(selectedOp, newModel)
+            }
+        )
+    }
+}
+
+@Composable
+private fun AddCustomModelDialog(
+    operator: AiOperator,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit
+) {
+    var customId by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Add Custom AI Model") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Provider: ${operator.displayName}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                OutlinedTextField(
+                    value = customId,
+                    onValueChange = { customId = it },
+                    label = { Text("Model ID") },
+                    placeholder = { Text(operator.defaultModel) },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("custom_model_id_input")
+                )
+                Text(
+                    text = "Enter any exact model ID supported by ${operator.displayName}. It will be saved to your model picker.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = customId.isNotBlank(),
+                onClick = { onConfirm(customId.trim()) },
+                shape = CircleShape,
+                modifier = Modifier.testTag("confirm_add_custom_model_button")
+            ) {
+                Text("Add & Use")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
 }
 
 @Composable
@@ -1100,6 +1427,8 @@ fun AiOperatorConfigDialog(
     settings: AppSettings,
     onDismiss: () -> Unit,
     onSave: (operator: AiOperator, apiKey: String, model: String, baseUrl: String) -> Unit,
+    onAddCustomModel: (AiOperator, String) -> Unit = { _, _ -> },
+    onRemoveCustomModel: (AiOperator, String) -> Unit = { _, _ -> },
     onUpdateAutoSwitch: (Boolean) -> Unit = {},
     onTestConnection: ((AiOperator, String, String, String, (Result<String>) -> Unit) -> Unit)? = null
 ) {
@@ -1119,7 +1448,7 @@ fun AiOperatorConfigDialog(
             Column(
                 modifier = Modifier
                     .padding(18.dp)
-                    .height(540.dp)
+                    .height(560.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1141,6 +1470,8 @@ fun AiOperatorConfigDialog(
                         onSave = { op, key, model, url ->
                             onSave(op, key, model, url)
                         },
+                        onAddCustomModel = onAddCustomModel,
+                        onRemoveCustomModel = onRemoveCustomModel,
                         onUpdateAutoSwitch = onUpdateAutoSwitch,
                         onTestConnection = onTestConnection ?: { _, _, _, _, cb ->
                             cb(Result.failure(IllegalStateException("Test from AI Agent settings")))

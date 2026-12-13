@@ -145,6 +145,8 @@ fun ProjectWorkspaceSheet(
     onClearAgentSession: () -> Unit,
     onRevertAgentChanges: () -> Unit,
     onSaveAiOperatorConfig: (AiOperator, String, String, String) -> Unit,
+    onAddCustomAiModel: (AiOperator, String) -> Unit = { _, _ -> },
+    onRemoveCustomAiModel: (AiOperator, String) -> Unit = { _, _ -> },
     onUpdateAutoSwitchAi: (Boolean) -> Unit,
     onTestAiConnection: (AiOperator, String, String, String, (Result<String>) -> Unit) -> Unit,
     onShowMessage: (String) -> Unit
@@ -245,6 +247,8 @@ fun ProjectWorkspaceSheet(
                                 onVisitServer()
                             },
                             onSaveOperatorConfig = onSaveAiOperatorConfig,
+                            onAddCustomModel = onAddCustomAiModel,
+                            onRemoveCustomModel = onRemoveCustomAiModel,
                             onUpdateAutoSwitch = onUpdateAutoSwitchAi,
                             onTestConnection = onTestAiConnection
                         )

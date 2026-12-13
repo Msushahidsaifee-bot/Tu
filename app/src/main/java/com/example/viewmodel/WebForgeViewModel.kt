@@ -678,6 +678,22 @@ class WebForgeViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun addCustomAiModel(operator: AiOperator, modelId: String) {
+        val clean = modelId.trim()
+        if (clean.isEmpty()) return
+        viewModelScope.launch {
+            settingsRepo.addCustomAiModel(operator, clean, selectNow = true)
+            _toastEvents.tryEmit("Custom model '$clean' selected")
+        }
+    }
+
+    fun removeCustomAiModel(operator: AiOperator, modelId: String) {
+        viewModelScope.launch {
+            settingsRepo.removeCustomAiModel(operator, modelId)
+            _toastEvents.tryEmit("Removed custom model '$modelId'")
+        }
+    }
+
     fun updateAutoSwitchAiProvider(enabled: Boolean) {
         viewModelScope.launch {
             settingsRepo.updateAutoSwitchAiProvider(enabled)

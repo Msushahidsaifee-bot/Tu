@@ -66,6 +66,8 @@ fun SettingsScreen(
     onUpdateDarkThemeMode: (DarkThemeMode) -> Unit,
     onUpdateLanguage: (AppLanguage) -> Unit,
     onUpdateAiOperatorConfig: (AiOperator, String, String, String) -> Unit,
+    onAddCustomAiModel: (AiOperator, String) -> Unit = { _, _ -> },
+    onRemoveCustomAiModel: (AiOperator, String) -> Unit = { _, _ -> },
     onUpdateAutoSwitchAiProvider: (Boolean) -> Unit,
     onTestAiConnection: (AiOperator, String, String, String, (Result<String>) -> Unit) -> Unit
 ) {
@@ -348,6 +350,8 @@ fun SettingsScreen(
                 onUpdateAiOperatorConfig(op, key, model, url)
                 showAiOperatorDialog = false
             },
+            onAddCustomModel = onAddCustomAiModel,
+            onRemoveCustomModel = onRemoveCustomAiModel,
             onUpdateAutoSwitch = onUpdateAutoSwitchAiProvider,
             onTestConnection = onTestAiConnection
         )

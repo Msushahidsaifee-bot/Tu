@@ -108,13 +108,60 @@ class SettingsRepository(private val context: Context) {
         baseUrl: String
     ) {
         val current = settingsFlow.first().aiProfiles.toMutableMap()
+        val existing = current[operator.name]
+        val cleanModel = model.trim().ifBlank { operator.defaultModel }
+        val updatedCustom = existing?.customModels.orEmpty().toMutableList()
+        if (cleanModel !in operator.suggestedModels && cleanModel !in updatedCustom) {
+            updatedCustom.add(0, cleanModel)
+        }
         current[operator.name] = AiProviderProfile(
             apiKey = apiKey.trim(),
-            model = model.trim().ifBlank { operator.defaultModel },
-            baseUrl = baseUrl.trim().ifBlank { operator.defaultBaseUrl }
+            model = cleanModel,
+            baseUrl = baseUrl.trim().ifBlank { operator.defaultBaseUrl },
+            customModels = updatedCustom
         )
         context.dataStore.edit {
             it[Keys.AI_OPERATOR] = operator.name
+            it[Keys.AI_PROFILES_JSON] = json.encodeToString(current)
+        }
+    }
+
+    suspend fun addCustomAiModel(
+        operator: AiOperator,
+        modelId: String,
+        selectNow: Boolean = true
+    ) {
+        val cleanModel = modelId.trim()
+        if (cleanModel.isEmpty()) return
+        val current = settingsFlow.first().aiProfiles.toMutableMap()
+        val existing = current[operator.name] ?: AiProviderProfile(
+            model = operator.defaultModel,
+            baseUrl = operator.defaultBaseUrl
+        )
+        val updatedCustom = existing.customModels.toMutableList()
+        if (cleanModel !in updatedCustom && cleanModel !in operator.suggestedModels) {
+            updatedCustom.add(0, cleanModel)
+        }
+        current[operator.name] = existing.copy(
+            model = if (selectNow) cleanModel else existing.model.ifBlank { operator.defaultModel },
+            customModels = updatedCustom
+        )
+        context.dataStore.edit {
+            if (selectNow) it[Keys.AI_OPERATOR] = operator.name
+            it[Keys.AI_PROFILES_JSON] = json.encodeToString(current)
+        }
+    }
+
+    suspend fun removeCustomAiModel(operator: AiOperator, modelId: String) {
+        val current = settingsFlow.first().aiProfiles.toMutableMap()
+        val existing = current[operator.name] ?: return
+        val updatedCustom = existing.customModels.filterNot { it == modelId }
+        val nextModel = if (existing.model == modelId) operator.defaultModel else existing.model
+        current[operator.name] = existing.copy(
+            model = nextModel,
+            customModels = updatedCustom
+        )
+        context.dataStore.edit {
             it[Keys.AI_PROFILES_JSON] = json.encodeToString(current)
         }
     }

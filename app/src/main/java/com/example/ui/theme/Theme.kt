@@ -30,7 +30,9 @@ private val WebForgeDarkColorScheme = darkColorScheme(
     onSurfaceVariant = TextSecondaryDark,
     surfaceContainerHigh = SlateElevated,
     outline = OutlineDark,
-    error = CoralError
+    error = CoralError,
+    errorContainer = CoralErrorContainer,
+    onErrorContainer = TextPrimaryDark
 )
 
 private val WebForgeLightColorScheme = lightColorScheme(
@@ -54,7 +56,9 @@ private val WebForgeLightColorScheme = lightColorScheme(
     onSurfaceVariant = TextSecondaryLight,
     surfaceContainerHigh = MistElevated,
     outline = OutlineLight,
-    error = CoralLightError
+    error = CoralLightError,
+    errorContainer = CoralLightErrorContainer,
+    onErrorContainer = TextPrimaryLight
 )
 
 val LocalIsDarkTheme = staticCompositionLocalOf { true }

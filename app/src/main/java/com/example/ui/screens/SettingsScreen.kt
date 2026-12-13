@@ -65,7 +65,9 @@ fun SettingsScreen(
     onUpdatePhpServerConfig: (Boolean, Int, Boolean) -> Unit,
     onUpdateDarkThemeMode: (DarkThemeMode) -> Unit,
     onUpdateLanguage: (AppLanguage) -> Unit,
-    onUpdateAiOperatorConfig: (AiOperator, String, String, String) -> Unit
+    onUpdateAiOperatorConfig: (AiOperator, String, String, String) -> Unit,
+    onUpdateAutoSwitchAiProvider: (Boolean) -> Unit,
+    onTestAiConnection: (AiOperator, String, String, String, (Result<String>) -> Unit) -> Unit
 ) {
     var showAiOperatorDialog by remember { mutableStateOf(false) }
     var showSymbolsDialog by remember { mutableStateOf(false) }
@@ -345,7 +347,9 @@ fun SettingsScreen(
             onSave = { op, key, model, url ->
                 onUpdateAiOperatorConfig(op, key, model, url)
                 showAiOperatorDialog = false
-            }
+            },
+            onUpdateAutoSwitch = onUpdateAutoSwitchAiProvider,
+            onTestConnection = onTestAiConnection
         )
     }
 }

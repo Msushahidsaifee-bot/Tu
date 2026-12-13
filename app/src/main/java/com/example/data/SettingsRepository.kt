@@ -38,6 +38,7 @@ class SettingsRepository(private val context: Context) {
         val GITHUB_TOKEN = stringPreferencesKey("github_token")
         val AI_OPERATOR = stringPreferencesKey("ai_operator")
         val AI_PROFILES_JSON = stringPreferencesKey("ai_profiles_json")
+        val AUTO_SWITCH_AI = booleanPreferencesKey("auto_switch_ai")
     }
 
     val settingsFlow: Flow<AppSettings> = context.dataStore.data.map { prefs ->
@@ -64,7 +65,8 @@ class SettingsRepository(private val context: Context) {
             selectedAiOperator = prefs[Keys.AI_OPERATOR]
                 ?.let { runCatching { AiOperator.valueOf(it) }.getOrNull() }
                 ?: AiOperator.GEMINI,
-            aiProfiles = profiles
+            aiProfiles = profiles,
+            autoSwitchAiProvider = prefs[Keys.AUTO_SWITCH_AI] ?: true
         )
     }
 
@@ -115,5 +117,9 @@ class SettingsRepository(private val context: Context) {
             it[Keys.AI_OPERATOR] = operator.name
             it[Keys.AI_PROFILES_JSON] = json.encodeToString(current)
         }
+    }
+
+    suspend fun updateAutoSwitchAiProvider(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.AUTO_SWITCH_AI] = enabled }
     }
 }

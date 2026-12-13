@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.model.AppLanguage
+import com.example.model.GitCloneProgress
 import com.example.model.ProjectTemplate
 import com.example.model.WebProject
 import java.io.File
@@ -77,6 +78,7 @@ fun HomeScreen(
     language: AppLanguage,
     githubUsername: String,
     githubToken: String,
+    cloneProgress: GitCloneProgress,
     onOpenProject: (WebProject) -> Unit,
     onCreateProject: (name: String, template: ProjectTemplate, iconUri: Uri?) -> Unit,
     onCreateProjectWithAi: (name: String, template: ProjectTemplate, iconUri: Uri?, aiPrompt: String) -> Unit,
@@ -317,6 +319,13 @@ fun HomeScreen(
                 showCloneDialog = false
                 onCloneGit(remote, dir, branch, user, pass)
             }
+        )
+    }
+
+    if (cloneProgress.isCloning) {
+        GitCloneLoadingDialog(
+            cloneProgress = cloneProgress,
+            isHindi = isHindi
         )
     }
 

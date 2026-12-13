@@ -1,9 +1,9 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,27 +26,33 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.Undo
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Error
-import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -55,6 +61,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -66,6 +73,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -76,28 +84,41 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.model.AgentChangeType
+import com.example.model.AgentFileChange
 import com.example.model.AgentSessionState
 import com.example.model.AgentStepLog
 import com.example.model.AgentStepStatus
 import com.example.model.AiOperator
 import com.example.model.AppSettings
+import com.example.ui.theme.GitModifiedAmber
+import com.example.ui.theme.GitUntrackedSage
 import com.example.ui.theme.JetBrainsMono
+import com.example.ui.theme.LocalIsDarkTheme
+import com.example.ui.theme.WarningBannerBgDark
+import com.example.ui.theme.WarningBannerBgLight
+
+private enum class AiRailSection { CHAT, SETTINGS }
+private enum class AiChatTab { CHAT, HISTORY }
 
 @Composable
-fun AntigravityAgentSheet(
+fun AiAgentDrawerContent(
     settings: AppSettings,
     agentState: AgentSessionState,
-    onDismiss: () -> Unit,
+    onCollapseDrawer: () -> Unit,
     onRunTask: (String) -> Unit,
     onStopTask: () -> Unit,
     onClearSession: () -> Unit,
     onRevertChanges: () -> Unit,
     onOpenChangedFile: (String) -> Unit,
     onOpenPreview: () -> Unit,
-    onSaveOperatorConfig: (AiOperator, String, String, String) -> Unit
+    onSaveOperatorConfig: (AiOperator, String, String, String) -> Unit,
+    onUpdateAutoSwitch: (Boolean) -> Unit,
+    onTestConnection: (AiOperator, String, String, String, (Result<String>) -> Unit) -> Unit
 ) {
+    var activeSection by remember { mutableStateOf(AiRailSection.CHAT) }
+    var activeChatTab by remember { mutableStateOf(AiChatTab.CHAT) }
+    var railExpanded by remember { mutableStateOf(true) }
     var promptInput by remember { mutableStateOf("") }
-    var showOperatorDialog by remember { mutableStateOf(false) }
 
     val operator = settings.selectedAiOperator
     val profile = settings.activeAiProfile
@@ -110,400 +131,485 @@ fun AntigravityAgentSheet(
         }
     }
 
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.55f))
-            .clickable(onClick = onDismiss)
+            .testTag("antigravity_agent_sheet")
     ) {
-        Surface(
-            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 6.dp,
+        // Minimalist Header (Android Code Studio style)
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(0.92f)
-                .align(Alignment.BottomCenter)
-                .clickable(enabled = false) {}
-                .testTag("antigravity_agent_sheet")
+                .padding(horizontal = 8.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.fillMaxSize()) {
-                // Header
-                Row(
+            IconButton(
+                onClick = { railExpanded = !railExpanded },
+                modifier = Modifier.testTag("agent_rail_toggle")
+            ) {
+                Icon(Icons.Default.Menu, contentDescription = "Toggle AI Navigation")
+            }
+            Text(
+                text = "AI Agent",
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f)
+            )
+            IconButton(
+                onClick = onCollapseDrawer,
+                modifier = Modifier.testTag("agent_close_button")
+            ) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Collapse to Editor")
+            }
+        }
+
+        Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            // Collapsible Left Mini-Rail (Chat | Settings)
+            AnimatedVisibility(visible = railExpanded) {
+                Column(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .width(74.dp)
+                        .fillMaxHeight()
+                        .padding(horizontal = 6.dp, vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        modifier = Modifier.size(38.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Default.AutoAwesome,
-                                contentDescription = "Antigravity AI",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Antigravity AI",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = if (agentState.isRunning) agentState.activeStatusLabel.ifBlank { "Working..." }
-                            else "Autonomous read, write, host & auto-fix",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (agentState.isRunning) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    if (!agentState.isRunning && (agentState.steps.isNotEmpty() || agentState.finalSummary != null)) {
-                        IconButton(
-                            onClick = onClearSession,
-                            modifier = Modifier.testTag("agent_clear_button")
-                        ) {
-                            Icon(Icons.Default.DeleteSweep, contentDescription = "Clear Session")
-                        }
-                    }
-                    IconButton(
-                        onClick = onDismiss,
-                        modifier = Modifier.testTag("agent_close_button")
-                    ) {
-                        Icon(Icons.Default.Close, contentDescription = "Close Antigravity AI")
-                    }
+                    RailNavItem(
+                        icon = Icons.AutoMirrored.Filled.Chat,
+                        label = "Chat",
+                        selected = activeSection == AiRailSection.CHAT,
+                        onClick = { activeSection = AiRailSection.CHAT },
+                        tag = "agent_rail_chat"
+                    )
+                    RailNavItem(
+                        icon = Icons.Default.Settings,
+                        label = "Settings",
+                        selected = activeSection == AiRailSection.SETTINGS,
+                        onClick = { activeSection = AiRailSection.SETTINGS },
+                        tag = "agent_rail_settings"
+                    )
                 }
+            }
 
-                // Active Operator + Model Selector Pill
-                Surface(
-                    onClick = { showOperatorDialog = true },
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    border = BorderStroke(
-                        1.dp,
-                        if (hasKey) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
-                        else MaterialTheme.colorScheme.error.copy(alpha = 0.6f)
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
-                        .testTag("agent_operator_pill")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(9.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (hasKey) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.error
-                                )
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "${operator.displayName}  •  ${profile.model}",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = if (hasKey) "API key ready • Tap to switch operator or model"
-                                else "API key required • Tap to paste your ${operator.displayName} key",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (hasKey) MaterialTheme.colorScheme.onSurfaceVariant
-                                else MaterialTheme.colorScheme.error
-                            )
-                        }
-                        Icon(
-                            imageVector = Icons.Default.Tune,
-                            contentDescription = "Configure AI Operator",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                // Quick Action Chips
-                val quickPrompts = listOf(
-                    "Build Modern Landing Page" to "Inspect existing files and build a modern, responsive landing page with smooth CSS animations and interactive JavaScript, then host and test it.",
-                    "Add PHP + SQLite CRUD" to "Initialize the SQLite database, build a clean PHP + SQLite CRUD web app in index.php with styled UI, host it, and run browser tests to confirm 0 errors.",
-                    "Test & Auto-Fix Bugs" to "Inspect the current project, start the host server, run a full browser test, and automatically fix any HTML, CSS, JS, or PHP errors found.",
-                    "Improve UI & Polish" to "Review the current UI and refactor CSS/JS for cleaner typography, mobile responsiveness, and accessible contrast, then verify via browser test."
-                )
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(quickPrompts) { (label, fullPrompt) ->
-                        FilterChip(
-                            selected = false,
-                            onClick = {
-                                if (!hasKey) showOperatorDialog = true
-                                else if (!agentState.isRunning) onRunTask(fullPrompt)
-                            },
-                            label = { Text(label, style = MaterialTheme.typography.labelMedium) }
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-
-                // Execution Timeline & Results
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    if (!hasKey && agentState.steps.isEmpty()) {
-                        item {
-                            Card(
-                                shape = RoundedCornerShape(18.dp),
-                                colors = CardDefaults.cardColors(
-                                    containerColor = MaterialTheme.colorScheme.surfaceVariant
-                                ),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f))
+            // Right Main Panel
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .padding(end = 12.dp)
+            ) {
+                when (activeSection) {
+                    AiRailSection.CHAT -> {
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            // Chat | History Pill Segmented Row
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Column(modifier = Modifier.padding(16.dp)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(
-                                            imageVector = Icons.Default.Key,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(
-                                            text = "Choose Your Own AI Operator",
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.height(6.dp))
-                                    Text(
-                                        text = "WebForge is 100% self-contained. Select Gemini, ChatGPT, Claude, OpenRouter, AgentRouter, Hugging Face, Groq, DeepSeek, or any Custom endpoint, paste your API key, and pick a model.",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Spacer(modifier = Modifier.height(12.dp))
-                                    Button(
-                                        onClick = { showOperatorDialog = true },
-                                        modifier = Modifier.testTag("setup_ai_operator_button")
+                                Surface(
+                                    onClick = { activeChatTab = AiChatTab.CHAT },
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = if (activeChatTab == AiChatTab.CHAT) MaterialTheme.colorScheme.primaryContainer
+                                    else Color.Transparent,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Box(
+                                        modifier = Modifier.padding(vertical = 10.dp),
+                                        contentAlignment = Alignment.Center
                                     ) {
-                                        Text("Select Operator & Paste Key")
+                                        Text(
+                                            text = "Chat",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = if (activeChatTab == AiChatTab.CHAT) MaterialTheme.colorScheme.onPrimaryContainer
+                                            else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
                                     }
                                 }
-                            }
-                        }
-                    }
-
-                    if (agentState.userPrompt.isNotBlank()) {
-                        item {
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(
-                                    text = agentState.userPrompt,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.padding(12.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    items(agentState.steps, key = { it.id }) { step ->
-                        AgentStepRow(step)
-                    }
-
-                    agentState.lastTestReport?.let { report ->
-                        item {
-                            Card(
-                                shape = RoundedCornerShape(16.dp),
-                                colors = CardDefaults.cardColors(
-                                    containerColor = if (report.passed) {
-                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-                                    } else {
-                                        MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f)
-                                    }
-                                ),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(modifier = Modifier.padding(14.dp)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(
-                                            imageVector = Icons.Default.Public,
-                                            contentDescription = null,
-                                            tint = if (report.passed) MaterialTheme.colorScheme.primary
-                                            else MaterialTheme.colorScheme.error,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
+                                Surface(
+                                    onClick = { activeChatTab = AiChatTab.HISTORY },
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = if (activeChatTab == AiChatTab.HISTORY) MaterialTheme.colorScheme.primaryContainer
+                                    else Color.Transparent,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Box(
+                                        modifier = Modifier.padding(vertical = 10.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
                                         Text(
-                                            text = if (report.passed) "Browser Test Passed" else "Browser Test Issues Found",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                        Spacer(modifier = Modifier.weight(1f))
-                                        Text(
-                                            text = "HTTP ${report.httpStatus}",
-                                            fontFamily = JetBrainsMono,
-                                            fontSize = 12.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.height(6.dp))
-                                    Text(
-                                        text = "Console errors: ${report.consoleErrors.size} • Hosted: ${agentState.hostedUrl ?: report.url}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    if (report.consoleErrors.isNotEmpty()) {
-                                        Spacer(modifier = Modifier.height(4.dp))
-                                        Text(
-                                            text = report.consoleErrors.take(3).joinToString("\n"),
-                                            fontFamily = JetBrainsMono,
-                                            fontSize = 11.sp,
-                                            color = MaterialTheme.colorScheme.error
+                                            text = "History",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = if (activeChatTab == AiChatTab.HISTORY) MaterialTheme.colorScheme.onPrimaryContainer
+                                            else MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                 }
                             }
-                        }
-                    }
 
-                    if (agentState.changedFiles.isNotEmpty()) {
-                        item {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(
-                                    text = "Changed Files (${agentState.changedFiles.size})",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.secondary
-                                )
-                                Row(
+                            if (activeChatTab == AiChatTab.CHAT) {
+                                // Outlined Prompt Box (matching Android Code Studio)
+                                OutlinedTextField(
+                                    value = promptInput,
+                                    onValueChange = { promptInput = it },
+                                    placeholder = { Text("What would you like me...") },
+                                    minLines = 2,
+                                    maxLines = 4,
+                                    shape = RoundedCornerShape(14.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        .testTag("agent_prompt_input")
+                                )
+
+                                Spacer(modifier = Modifier.height(10.dp))
+
+                                // Clear & Send / Stop Pill Buttons
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    agentState.changedFiles.forEach { ch ->
-                                        val prefix = when (ch.type) {
-                                            AgentChangeType.CREATED -> "+"
-                                            AgentChangeType.EDITED -> "~"
-                                            AgentChangeType.DELETED -> "-"
+                                    OutlinedButton(
+                                        onClick = {
+                                            promptInput = ""
+                                            if (!agentState.isRunning) onClearSession()
+                                        },
+                                        shape = CircleShape,
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(44.dp)
+                                            .testTag("agent_clear_button")
+                                    ) {
+                                        Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Clear")
+                                    }
+
+                                    if (agentState.isRunning) {
+                                        Button(
+                                            onClick = onStopTask,
+                                            shape = CircleShape,
+                                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(44.dp)
+                                                .testTag("agent_stop_button")
+                                        ) {
+                                            Icon(Icons.Default.Stop, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("Stop")
                                         }
-                                        Surface(
+                                    } else {
+                                        Button(
                                             onClick = {
-                                                if (ch.type != AgentChangeType.DELETED) {
-                                                    onOpenChangedFile(ch.path)
-                                                    onDismiss()
+                                                if (!hasKey) {
+                                                    activeSection = AiRailSection.SETTINGS
+                                                } else if (promptInput.isNotBlank()) {
+                                                    val task = promptInput
+                                                    promptInput = ""
+                                                    onRunTask(task)
                                                 }
                                             },
-                                            shape = RoundedCornerShape(10.dp),
-                                            color = MaterialTheme.colorScheme.surfaceVariant,
-                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+                                            shape = CircleShape,
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = MaterialTheme.colorScheme.primary,
+                                                contentColor = MaterialTheme.colorScheme.onPrimary
+                                            ),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(44.dp)
+                                                .testTag("agent_send_button")
                                         ) {
-                                            Text(
-                                                text = "$prefix ${ch.path}",
-                                                fontFamily = JetBrainsMono,
-                                                fontSize = 12.sp,
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("Send")
+                                        }
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(10.dp))
+
+                                // Minimalist Quick Prompts
+                                val quickPrompts = listOf(
+                                    "Build UI" to "Inspect files and build a clean responsive web UI, host it, and run browser test.",
+                                    "PHP + SQLite" to "Initialize SQLite, build a working PHP + SQLite app in index.php, host and test it.",
+                                    "Fix & Test" to "Host the app, run browser test, and fix any HTML/CSS/JS/PHP errors found."
+                                )
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    items(quickPrompts) { (label, full) ->
+                                        FilterChip(
+                                            selected = false,
+                                            onClick = {
+                                                if (!hasKey) activeSection = AiRailSection.SETTINGS
+                                                else if (!agentState.isRunning) onRunTask(full)
+                                            },
+                                            label = { Text(label, style = MaterialTheme.typography.labelMedium) }
+                                        )
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(8.dp))
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+                                Spacer(modifier = Modifier.height(10.dp))
+
+                                // Status Header + Real-Time Execution Feed
+                                Text(
+                                    text = "Status",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = when {
+                                        agentState.isRunning && agentState.liveWritingPath != null ->
+                                            "Writing ${agentState.liveWritingPath} in real time..."
+                                        agentState.isRunning ->
+                                            agentState.activeStatusLabel.ifBlank { "Running..." }
+                                        agentState.errorMessage != null -> "Error occurred"
+                                        agentState.steps.isNotEmpty() -> "Task completed • ${operator.displayName}"
+                                        else -> "Project loaded successfully • ${operator.displayName} (${profile.model})"
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = if (agentState.isRunning) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+
+                                Spacer(modifier = Modifier.height(8.dp))
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+
+                                LazyColumn(
+                                    state = listState,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxWidth(),
+                                    contentPadding = PaddingValues(vertical = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    if (!hasKey && agentState.steps.isEmpty()) {
+                                        item {
+                                            StudioWarningBanner(
+                                                text = "No valid API key for ${operator.displayName}. Tap to configure operator & key.",
+                                                onClick = { activeSection = AiRailSection.SETTINGS }
                                             )
                                         }
                                     }
-                                }
-                            }
-                        }
-                    }
 
-                    agentState.errorMessage?.let { err ->
-                        item {
-                            Card(
-                                shape = RoundedCornerShape(14.dp),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
-                            ) {
-                                Text(
-                                    text = err,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onErrorContainer,
-                                    modifier = Modifier.padding(14.dp)
-                                )
-                            }
-                        }
-                    }
+                                    items(agentState.steps, key = { it.id }) { step ->
+                                        AgentStepRow(step)
+                                    }
 
-                    agentState.finalSummary?.let { summary ->
-                        item {
-                            Card(
-                                shape = RoundedCornerShape(16.dp),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(modifier = Modifier.padding(16.dp)) {
-                                    Text(
-                                        text = "Summary of Changes",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                    Spacer(modifier = Modifier.height(8.dp))
-                                    Text(
-                                        text = summary,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Spacer(modifier = Modifier.height(12.dp))
-                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        if (agentState.canRevert && !agentState.isRunning) {
-                                            OutlinedButton(
-                                                onClick = onRevertChanges,
-                                                modifier = Modifier.testTag("agent_revert_button")
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.AutoMirrored.Filled.Undo,
-                                                    contentDescription = null,
-                                                    modifier = Modifier.size(16.dp)
+                                    // Real-Time Changed Files & Live Code Diff Cards
+                                    if (agentState.changedFiles.isNotEmpty()) {
+                                        item {
+                                            Text(
+                                                text = "Real-Time File Changes (${agentState.changedFiles.size})",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.padding(top = 4.dp)
+                                            )
+                                        }
+                                        items(agentState.changedFiles, key = { it.path }) { ch ->
+                                            RealTimeDiffCard(
+                                                change = ch,
+                                                onOpenInEditor = {
+                                                    if (ch.type != AgentChangeType.DELETED) {
+                                                        onOpenChangedFile(ch.path)
+                                                        onCollapseDrawer()
+                                                    }
+                                                }
+                                            )
+                                        }
+                                    }
+
+                                    agentState.lastTestReport?.let { report ->
+                                        item {
+                                            Card(
+                                                shape = RoundedCornerShape(16.dp),
+                                                colors = CardDefaults.cardColors(
+                                                    containerColor = MaterialTheme.colorScheme.surfaceVariant
+                                                ),
+                                                border = BorderStroke(
+                                                    1.dp,
+                                                    if (report.passed) GitUntrackedSage.copy(alpha = 0.6f)
+                                                    else MaterialTheme.colorScheme.error.copy(alpha = 0.6f)
                                                 )
-                                                Spacer(modifier = Modifier.width(6.dp))
-                                                Text("Revert Run")
+                                            ) {
+                                                Column(modifier = Modifier.padding(12.dp)) {
+                                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.Public,
+                                                            contentDescription = null,
+                                                            tint = if (report.passed) GitUntrackedSage else MaterialTheme.colorScheme.error,
+                                                            modifier = Modifier.size(18.dp)
+                                                        )
+                                                        Spacer(modifier = Modifier.width(8.dp))
+                                                        Text(
+                                                            text = if (report.passed) "Browser Test Passed" else "Browser Test Failed",
+                                                            style = MaterialTheme.typography.titleSmall,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            modifier = Modifier.weight(1f)
+                                                        )
+                                                        Text(
+                                                            text = "HTTP ${report.httpStatus}",
+                                                            fontFamily = JetBrainsMono,
+                                                            fontSize = 11.sp,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                        )
+                                                    }
+                                                    Spacer(modifier = Modifier.height(4.dp))
+                                                    Text(
+                                                        text = "Errors: ${report.consoleErrors.size} • ${agentState.hostedUrl ?: report.url}",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                    if (report.consoleErrors.isNotEmpty()) {
+                                                        Spacer(modifier = Modifier.height(4.dp))
+                                                        Text(
+                                                            text = report.consoleErrors.take(2).joinToString("\n"),
+                                                            fontFamily = JetBrainsMono,
+                                                            fontSize = 11.sp,
+                                                            color = MaterialTheme.colorScheme.error
+                                                        )
+                                                    }
+                                                }
                                             }
                                         }
-                                        if (!agentState.isRunning) {
-                                            Button(
-                                                onClick = {
-                                                    onDismiss()
-                                                    onOpenPreview()
-                                                },
-                                                modifier = Modifier.testTag("agent_open_preview_button")
+                                    }
+
+                                    agentState.errorMessage?.let { err ->
+                                        item {
+                                            Card(
+                                                shape = RoundedCornerShape(14.dp),
+                                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
                                             ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.PlayArrow,
-                                                    contentDescription = null,
-                                                    modifier = Modifier.size(16.dp)
+                                                Text(
+                                                    text = err,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                                    modifier = Modifier.padding(12.dp)
                                                 )
-                                                Spacer(modifier = Modifier.width(6.dp))
-                                                Text("Preview Live")
+                                            }
+                                        }
+                                    }
+
+                                    agentState.finalSummary?.let { summary ->
+                                        item {
+                                            Card(
+                                                shape = RoundedCornerShape(16.dp),
+                                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                                            ) {
+                                                Column(modifier = Modifier.padding(14.dp)) {
+                                                    Text(
+                                                        text = "Summary of Changes",
+                                                        style = MaterialTheme.typography.titleSmall,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = MaterialTheme.colorScheme.primary
+                                                    )
+                                                    Spacer(modifier = Modifier.height(6.dp))
+                                                    Text(
+                                                        text = summary,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurface
+                                                    )
+                                                    Spacer(modifier = Modifier.height(10.dp))
+                                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                        if (agentState.canRevert && !agentState.isRunning) {
+                                                            OutlinedButton(
+                                                                onClick = onRevertChanges,
+                                                                shape = CircleShape,
+                                                                modifier = Modifier.testTag("agent_revert_button")
+                                                            ) {
+                                                                Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = null, modifier = Modifier.size(15.dp))
+                                                                Spacer(modifier = Modifier.width(4.dp))
+                                                                Text("Revert")
+                                                            }
+                                                        }
+                                                        if (!agentState.isRunning) {
+                                                            Button(
+                                                                onClick = {
+                                                                    onCollapseDrawer()
+                                                                    onOpenPreview()
+                                                                },
+                                                                shape = CircleShape,
+                                                                modifier = Modifier.testTag("agent_open_preview_button")
+                                                            ) {
+                                                                Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(15.dp))
+                                                                Spacer(modifier = Modifier.width(4.dp))
+                                                                Text("Preview")
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                // History Sub-Tab
+                                if (agentState.history.isEmpty()) {
+                                    Box(
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            Icon(
+                                                imageVector = Icons.Default.History,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(36.dp)
+                                            )
+                                            Spacer(modifier = Modifier.height(8.dp))
+                                            Text(
+                                                text = "No agent history yet",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    LazyColumn(
+                                        modifier = Modifier.fillMaxSize(),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                                        contentPadding = PaddingValues(vertical = 8.dp)
+                                    ) {
+                                        items(agentState.history, key = { it.id }) { entry ->
+                                            Card(
+                                                shape = RoundedCornerShape(16.dp),
+                                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+                                            ) {
+                                                Column(modifier = Modifier.padding(14.dp)) {
+                                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                                        Text(
+                                                            text = "${entry.operatorName} • ${entry.modelName}",
+                                                            style = MaterialTheme.typography.labelMedium,
+                                                            color = MaterialTheme.colorScheme.primary,
+                                                            modifier = Modifier.weight(1f)
+                                                        )
+                                                        Text(
+                                                            text = entry.timestamp,
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                        )
+                                                    }
+                                                    Spacer(modifier = Modifier.height(4.dp))
+                                                    Text(
+                                                        text = entry.prompt,
+                                                        style = MaterialTheme.typography.titleSmall,
+                                                        maxLines = 2,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    Spacer(modifier = Modifier.height(4.dp))
+                                                    Text(
+                                                        text = entry.summary,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        maxLines = 3,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -511,236 +617,138 @@ fun AntigravityAgentSheet(
                             }
                         }
                     }
-                }
 
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-
-                // Bottom Prompt Bar
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedTextField(
-                        value = promptInput,
-                        onValueChange = { promptInput = it },
-                        placeholder = { Text("Ask Antigravity AI to build, edit, host & test...") },
-                        maxLines = 3,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("agent_prompt_input")
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    if (agentState.isRunning) {
-                        Surface(
-                            onClick = onStopTask,
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.error,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("agent_stop_button")
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Default.Stop,
-                                    contentDescription = "Stop Agent",
-                                    tint = MaterialTheme.colorScheme.onError
-                                )
-                            }
-                        }
-                    } else {
-                        Surface(
-                            onClick = {
-                                if (!hasKey) {
-                                    showOperatorDialog = true
-                                } else if (promptInput.isNotBlank()) {
-                                    val task = promptInput
-                                    promptInput = ""
-                                    onRunTask(task)
-                                }
-                            },
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("agent_send_button")
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.Send,
-                                    contentDescription = "Run Agent",
-                                    tint = MaterialTheme.colorScheme.onPrimary
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    if (showOperatorDialog) {
-        AiOperatorConfigDialog(
-            settings = settings,
-            onDismiss = { showOperatorDialog = false },
-            onSave = { op, key, model, url ->
-                onSaveOperatorConfig(op, key, model, url)
-                showOperatorDialog = false
-            }
-        )
-    }
-}
-
-@Composable
-private fun AgentStepRow(step: AgentStepLog) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        when (step.status) {
-            AgentStepStatus.RUNNING -> CircularProgressIndicator(
-                strokeWidth = 2.dp,
-                modifier = Modifier.size(18.dp),
-                color = MaterialTheme.colorScheme.primary
-            )
-            AgentStepStatus.DONE -> Icon(
-                imageVector = Icons.Default.CheckCircle,
-                contentDescription = "Done",
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(18.dp)
-            )
-            AgentStepStatus.FIXED -> Icon(
-                imageVector = Icons.Default.Build,
-                contentDescription = "Fixed",
-                tint = MaterialTheme.colorScheme.tertiary,
-                modifier = Modifier.size(18.dp)
-            )
-            AgentStepStatus.ERROR -> Icon(
-                imageVector = Icons.Default.Error,
-                contentDescription = "Error",
-                tint = MaterialTheme.colorScheme.error,
-                modifier = Modifier.size(18.dp)
-            )
-        }
-        Spacer(modifier = Modifier.width(10.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = step.title,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            if (step.detail.isNotBlank()) {
-                Text(
-                    text = step.detail,
-                    fontFamily = JetBrainsMono,
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-        Surface(
-            shape = RoundedCornerShape(6.dp),
-            color = MaterialTheme.colorScheme.surface
-        ) {
-            Text(
-                text = step.toolName,
-                fontFamily = JetBrainsMono,
-                fontSize = 10.sp,
-                color = MaterialTheme.colorScheme.secondary,
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-            )
-        }
-    }
-}
-
-@Composable
-fun AiOperatorConfigDialog(
-    settings: AppSettings,
-    onDismiss: () -> Unit,
-    onSave: (operator: AiOperator, apiKey: String, model: String, baseUrl: String) -> Unit
-) {
-    var selectedOp by remember { mutableStateOf(settings.selectedAiOperator) }
-    val initialProfile = settings.aiProfiles[selectedOp.name]
-    var apiKey by remember { mutableStateOf(initialProfile?.apiKey.orEmpty()) }
-    var modelName by remember {
-        mutableStateOf(initialProfile?.model?.takeIf { it.isNotBlank() } ?: selectedOp.defaultModel)
-    }
-    var baseUrl by remember {
-        mutableStateOf(initialProfile?.baseUrl?.takeIf { it.isNotBlank() } ?: selectedOp.defaultBaseUrl)
-    }
-    var showKey by remember { mutableStateOf(false) }
-
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 6.dp,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .testTag("ai_operator_config_dialog")
-        ) {
-            Column(
-                modifier = Modifier
-                    .padding(22.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text(
-                    text = "AI Operator & Model",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = "Self-contained BYOK: pick your preferred operator, paste your API key, and choose or paste any model name.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                Text(
-                    text = "1. Select AI Operator",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.secondary
-                )
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(AiOperator.entries) { op ->
-                        val selected = op == selectedOp
-                        FilterChip(
-                            selected = selected,
-                            onClick = {
-                                selectedOp = op
-                                val saved = settings.aiProfiles[op.name]
-                                apiKey = saved?.apiKey.orEmpty()
-                                modelName = saved?.model?.takeIf { it.isNotBlank() } ?: op.defaultModel
-                                baseUrl = saved?.baseUrl?.takeIf { it.isNotBlank() } ?: op.defaultBaseUrl
-                            },
-                            label = { Text(op.displayName) },
-                            modifier = Modifier.testTag("operator_chip_${op.name.lowercase()}")
+                    AiRailSection.SETTINGS -> {
+                        AiOperatorSettingsPanel(
+                            settings = settings,
+                            onSave = onSaveOperatorConfig,
+                            onUpdateAutoSwitch = onUpdateAutoSwitch,
+                            onTestConnection = onTestConnection
                         )
                     }
                 }
+            }
+        }
+    }
+}
 
-                Text(
-                    text = "2. API Key (${selectedOp.displayName})",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.secondary
-                )
+@Composable
+private fun AiOperatorSettingsPanel(
+    settings: AppSettings,
+    onSave: (AiOperator, String, String, String) -> Unit,
+    onUpdateAutoSwitch: (Boolean) -> Unit,
+    onTestConnection: (AiOperator, String, String, String, (Result<String>) -> Unit) -> Unit
+) {
+    var selectedOp by remember(settings.selectedAiOperator) { mutableStateOf(settings.selectedAiOperator) }
+    val initialProfile = settings.aiProfiles[selectedOp.name]
+    var apiKey by remember(selectedOp) { mutableStateOf(initialProfile?.apiKey.orEmpty()) }
+    var modelName by remember(selectedOp) {
+        mutableStateOf(initialProfile?.model?.takeIf { it.isNotBlank() } ?: selectedOp.defaultModel)
+    }
+    var baseUrl by remember(selectedOp) {
+        mutableStateOf(initialProfile?.baseUrl?.takeIf { it.isNotBlank() } ?: selectedOp.defaultBaseUrl)
+    }
+    var showKey by remember { mutableStateOf(false) }
+    var opMenuOpen by remember { mutableStateOf(false) }
+    var modelMenuOpen by remember { mutableStateOf(false) }
+    var isTesting by remember { mutableStateOf(false) }
+    var testMessage by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        // Main Card (matching Android Code Studio Settings Frame 00:18)
+        Card(
+            shape = RoundedCornerShape(18.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // AI Provider Dropdown
+                Box {
+                    OutlinedTextField(
+                        value = selectedOp.displayName,
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("AI Provider") },
+                        trailingIcon = { Icon(Icons.Default.ExpandMore, contentDescription = null) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { opMenuOpen = true }
+                            .testTag("ai_provider_dropdown")
+                    )
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .clickable { opMenuOpen = true }
+                    )
+                    DropdownMenu(
+                        expanded = opMenuOpen,
+                        onDismissRequest = { opMenuOpen = false }
+                    ) {
+                        AiOperator.entries.forEach { op ->
+                            DropdownMenuItem(
+                                text = { Text(op.displayName) },
+                                onClick = {
+                                    opMenuOpen = false
+                                    selectedOp = op
+                                    val saved = settings.aiProfiles[op.name]
+                                    apiKey = saved?.apiKey.orEmpty()
+                                    modelName = saved?.model?.takeIf { it.isNotBlank() } ?: op.defaultModel
+                                    baseUrl = saved?.baseUrl?.takeIf { it.isNotBlank() } ?: op.defaultBaseUrl
+                                    testMessage = null
+                                }
+                            )
+                        }
+                    }
+                }
+
+                // Model / Agent Field + Preset Dropdown
+                Box {
+                    OutlinedTextField(
+                        value = modelName,
+                        onValueChange = { modelName = it },
+                        label = { Text("Model / Agent") },
+                        leadingIcon = { Icon(Icons.Default.Code, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        trailingIcon = {
+                            if (selectedOp.suggestedModels.isNotEmpty()) {
+                                IconButton(onClick = { modelMenuOpen = true }) {
+                                    Icon(Icons.Default.ExpandMore, contentDescription = "Pick suggested model")
+                                }
+                            }
+                        },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("ai_model_name_input")
+                    )
+                    DropdownMenu(
+                        expanded = modelMenuOpen,
+                        onDismissRequest = { modelMenuOpen = false }
+                    ) {
+                        selectedOp.suggestedModels.forEach { preset ->
+                            DropdownMenuItem(
+                                text = { Text(preset, fontFamily = JetBrainsMono, fontSize = 12.sp) },
+                                onClick = {
+                                    modelName = preset
+                                    modelMenuOpen = false
+                                }
+                            )
+                        }
+                    }
+                }
+
+                // API Key Input
                 OutlinedTextField(
                     value = apiKey,
-                    onValueChange = { apiKey = it },
+                    onValueChange = { apiKey = it; testMessage = null },
+                    label = { Text("API Key") },
                     placeholder = { Text(selectedOp.keyHint) },
                     singleLine = true,
                     visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
@@ -757,45 +765,15 @@ fun AiOperatorConfigDialog(
                         .testTag("ai_api_key_input")
                 )
 
-                Text(
-                    text = "3. Choose or Paste Model Name",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.secondary
-                )
-                if (selectedOp.suggestedModels.isNotEmpty()) {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(selectedOp.suggestedModels) { preset ->
-                            FilterChip(
-                                selected = modelName.trim() == preset,
-                                onClick = { modelName = preset },
-                                label = { Text(preset, fontFamily = JetBrainsMono, fontSize = 11.sp) }
-                            )
-                        }
-                    }
-                }
-                OutlinedTextField(
-                    value = modelName,
-                    onValueChange = { modelName = it },
-                    label = { Text("Model ID") },
-                    placeholder = { Text(selectedOp.defaultModel) },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("ai_model_name_input")
-                )
-
-                Text(
-                    text = "4. API Base URL",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.secondary
-                )
+                // API Base URL
                 OutlinedTextField(
                     value = baseUrl,
                     onValueChange = { baseUrl = it },
+                    label = { Text("Base URL") },
                     singleLine = true,
                     trailingIcon = {
                         IconButton(onClick = { baseUrl = selectedOp.defaultBaseUrl }) {
-                            Icon(Icons.Default.Refresh, contentDescription = "Reset Base URL")
+                            Icon(Icons.Default.Refresh, contentDescription = "Reset URL")
                         }
                     },
                     modifier = Modifier
@@ -803,13 +781,60 @@ fun AiOperatorConfigDialog(
                         .testTag("ai_base_url_input")
                 )
 
-                Spacer(modifier = Modifier.height(4.dp))
+                // Auto-Switch Provider Switch (matching Frame 00:18)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    TextButton(onClick = onDismiss) { Text("CANCEL") }
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Auto-Switch Provider",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Automatically switch provider on errors",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = settings.autoSwitchAiProvider,
+                        onCheckedChange = onUpdateAutoSwitch,
+                        modifier = Modifier.testTag("ai_autoswitch_toggle")
+                    )
+                }
+
+                // Test & Save Buttons
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        enabled = !isTesting && apiKey.isNotBlank(),
+                        onClick = {
+                            isTesting = true
+                            testMessage = null
+                            onTestConnection(selectedOp, apiKey, modelName, baseUrl) { res ->
+                                isTesting = false
+                                testMessage = res.fold(
+                                    onSuccess = { true to "Connected ($modelName)" },
+                                    onFailure = { false to (it.message ?: "Connection failed") }
+                                )
+                            }
+                        },
+                        shape = CircleShape,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("test_ai_connection_button")
+                    ) {
+                        if (isTesting) {
+                            CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(14.dp))
+                        } else {
+                            Text("Test Key")
+                        }
+                    }
+
                     Button(
                         onClick = {
                             onSave(
@@ -819,11 +844,308 @@ fun AiOperatorConfigDialog(
                                 baseUrl.trim().ifBlank { selectedOp.defaultBaseUrl }
                             )
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                        modifier = Modifier.testTag("save_ai_operator_button")
+                        shape = CircleShape,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("save_ai_operator_button")
                     ) {
-                        Text("SAVE OPERATOR")
+                        Text("Save")
                     }
+                }
+
+                testMessage?.let { (ok, msg) ->
+                    Text(
+                        text = msg,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (ok) GitUntrackedSage else MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+        }
+
+        // Bottom Live Info Card (matching Frame 00:20)
+        Card(
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Provider:", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(selectedOp.displayName, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Model:", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(modelName, fontFamily = JetBrainsMono, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                if (apiKey.isBlank()) {
+                    StudioWarningBanner(
+                        text = "No valid API key for ${selectedOp.displayName}",
+                        onClick = {}
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+    }
+}
+
+@Composable
+private fun StudioWarningBanner(text: String, onClick: () -> Unit) {
+    val isDark = LocalIsDarkTheme.current
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(12.dp),
+        color = if (isDark) WarningBannerBgDark else WarningBannerBgLight,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Default.Warning,
+                contentDescription = null,
+                tint = GitModifiedAmber,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = text,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+    }
+}
+
+@Composable
+private fun RealTimeDiffCard(
+    change: AgentFileChange,
+    onOpenInEditor: () -> Unit
+) {
+    Card(
+        onClick = onOpenInEditor,
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val badgeLetter = when (change.type) {
+                    AgentChangeType.CREATED -> "A"
+                    AgentChangeType.EDITED -> "M"
+                    AgentChangeType.DELETED -> "D"
+                }
+                val badgeColor = when (change.type) {
+                    AgentChangeType.CREATED -> GitUntrackedSage
+                    AgentChangeType.EDITED -> GitModifiedAmber
+                    AgentChangeType.DELETED -> MaterialTheme.colorScheme.error
+                }
+                Box(
+                    modifier = Modifier
+                        .size(20.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(badgeColor),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(badgeLetter, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.Black)
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = change.path,
+                    fontFamily = JetBrainsMono,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = change.summary,
+                    fontFamily = JetBrainsMono,
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            if (change.liveSnippet.isNotBlank()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.background
+                ) {
+                    Text(
+                        text = change.liveSnippet,
+                        fontFamily = JetBrainsMono,
+                        fontSize = 10.sp,
+                        lineHeight = 14.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 5,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(8.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AgentStepRow(step: AgentStepLog) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        when (step.status) {
+            AgentStepStatus.RUNNING -> CircularProgressIndicator(
+                strokeWidth = 2.dp,
+                modifier = Modifier.size(16.dp),
+                color = MaterialTheme.colorScheme.primary
+            )
+            AgentStepStatus.DONE -> Icon(
+                imageVector = Icons.Default.CheckCircle,
+                contentDescription = "Done",
+                tint = GitUntrackedSage,
+                modifier = Modifier.size(16.dp)
+            )
+            AgentStepStatus.FIXED -> Icon(
+                imageVector = Icons.Default.Build,
+                contentDescription = "Fixed",
+                tint = GitModifiedAmber,
+                modifier = Modifier.size(16.dp)
+            )
+            AgentStepStatus.ERROR -> Icon(
+                imageVector = Icons.Default.Error,
+                contentDescription = "Error",
+                tint = MaterialTheme.colorScheme.error,
+                modifier = Modifier.size(16.dp)
+            )
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = step.title,
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            if (step.detail.isNotBlank()) {
+                Text(
+                    text = step.detail,
+                    fontFamily = JetBrainsMono,
+                    fontSize = 10.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun RailNavItem(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    tag: String
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 4.dp)
+            .testTag(tag)
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+            modifier = Modifier.size(width = 52.dp, height = 32.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(3.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (selected) MaterialTheme.colorScheme.onSurface
+            else MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+fun AiOperatorConfigDialog(
+    settings: AppSettings,
+    onDismiss: () -> Unit,
+    onSave: (operator: AiOperator, apiKey: String, model: String, baseUrl: String) -> Unit,
+    onUpdateAutoSwitch: (Boolean) -> Unit = {},
+    onTestConnection: ((AiOperator, String, String, String, (Result<String>) -> Unit) -> Unit)? = null
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 6.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp)
+                .testTag("ai_operator_config_dialog")
+        ) {
+            Column(
+                modifier = Modifier
+                    .padding(18.dp)
+                    .height(540.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "AI Provider & Model",
+                        style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Default.Close, contentDescription = "Close")
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Box(modifier = Modifier.weight(1f)) {
+                    AiOperatorSettingsPanel(
+                        settings = settings,
+                        onSave = { op, key, model, url ->
+                            onSave(op, key, model, url)
+                        },
+                        onUpdateAutoSwitch = onUpdateAutoSwitch,
+                        onTestConnection = onTestConnection ?: { _, _, _, _, cb ->
+                            cb(Result.failure(IllegalStateException("Test from AI Agent settings")))
+                        }
+                    )
                 }
             }
         }

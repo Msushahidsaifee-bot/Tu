@@ -16,11 +16,13 @@ import com.example.data.SettingsRepository
 import com.example.editor.CodeFormatter
 import com.example.model.AgentSessionState
 import com.example.model.AiOperator
+import com.example.model.AiProviderProfile
 import com.example.model.AppLanguage
 import com.example.model.AppSettings
 import com.example.model.DarkThemeMode
 import com.example.model.DebugConsoleMode
 import com.example.model.EditorSnapshot
+import com.example.model.GitCloneProgress
 import com.example.model.GitStatusInfo
 import com.example.model.NetworkLogEntry
 import com.example.model.OpenFileTab
@@ -79,6 +81,9 @@ class WebForgeViewModel(application: Application) : AndroidViewModel(application
 
     private val _isBusy = MutableStateFlow(false)
     val isBusy: StateFlow<Boolean> = _isBusy.asStateFlow()
+
+    private val _cloneProgress = MutableStateFlow(GitCloneProgress())
+    val cloneProgress: StateFlow<GitCloneProgress> = _cloneProgress.asStateFlow()
 
     private val _networkLogs = MutableStateFlow<List<NetworkLogEntry>>(emptyList())
     val networkLogs: StateFlow<List<NetworkLogEntry>> = _networkLogs.asStateFlow()
@@ -188,11 +193,33 @@ class WebForgeViewModel(application: Application) : AndroidViewModel(application
     ) {
         viewModelScope.launch {
             _isBusy.value = true
-            val dirName = projectRepo.uniqueFolderName(
-                localName.ifBlank { remoteUri.substringAfterLast('/').removeSuffix(".git") }
+            val repoDisplay = localName.ifBlank {
+                remoteUri.trim().substringAfterLast('/').removeSuffix(".git").ifBlank { "Repository" }
+            }
+            _cloneProgress.value = GitCloneProgress(
+                isCloning = true,
+                repoName = repoDisplay,
+                stageTitle = "Connecting to remote...",
+                progress = null
             )
+            val dirName = projectRepo.uniqueFolderName(repoDisplay)
             val targetDir = File(projectRepo.projectsRootDir, dirName)
-            val result = gitManager.cloneRepository(remoteUri, targetDir, branch, username, password)
+            val result = gitManager.cloneRepository(
+                remoteUrl = remoteUri,
+                targetDir = targetDir,
+                branch = branch,
+                username = username,
+                password = password,
+                onProgress = { stage, frac ->
+                    _cloneProgress.value = GitCloneProgress(
+                        isCloning = true,
+                        repoName = repoDisplay,
+                        stageTitle = stage,
+                        progress = frac
+                    )
+                }
+            )
+            _cloneProgress.value = GitCloneProgress()
             _isBusy.value = false
             result.onSuccess {
                 val project = projectRepo.registerClonedProject(
@@ -651,6 +678,51 @@ class WebForgeViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun updateAutoSwitchAiProvider(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepo.updateAutoSwitchAiProvider(enabled)
+        }
+    }
+
+    fun testAiOperatorConnection(
+        operator: AiOperator,
+        apiKey: String,
+        model: String,
+        baseUrl: String,
+        onResult: (Result<String>) -> Unit
+    ) {
+        viewModelScope.launch {
+            val profile = AiProviderProfile(
+                apiKey = apiKey.trim(),
+                model = model.trim().ifBlank { operator.defaultModel },
+                baseUrl = baseUrl.trim().ifBlank { operator.defaultBaseUrl }
+            )
+            val res = aiClient.testConnection(operator, profile)
+            onResult(res)
+        }
+    }
+
+    fun discardGitFile(relativePath: String) {
+        val project = _activeProject.value ?: return
+        viewModelScope.launch {
+            gitManager.discardFileChanges(projectRepo.getProjectDir(project), relativePath)
+                .onSuccess {
+                    val file = File(projectRepo.getProjectDir(project), relativePath)
+                    if (file.exists()) {
+                        syncOpenFileFromAgent(relativePath, file.readText())
+                    } else {
+                        closeTab(relativePath)
+                    }
+                    _projectFiles.value = projectRepo.listFiles(project, _currentSubPath.value)
+                    refreshGitStatus()
+                    _toastEvents.tryEmit("Discarded changes in $relativePath")
+                }
+                .onFailure {
+                    _toastEvents.tryEmit("Discard failed: ${it.message}")
+                }
+        }
+    }
+
     fun requestOpenAgentSheet() {
         _openAgentSheetSignal.value = true
     }
@@ -677,6 +749,8 @@ class WebForgeViewModel(application: Application) : AndroidViewModel(application
                 recentErrors = recentErrors,
                 operator = currentSettings.selectedAiOperator,
                 profile = currentSettings.activeAiProfile,
+                allProfiles = currentSettings.aiProfiles,
+                autoSwitchProvider = currentSettings.autoSwitchAiProvider,
                 onEnsureServerStarted = { startServerForActiveProject() },
                 onSyncOpenFile = { relPath, newContent ->
                     syncOpenFileFromAgent(relPath, newContent)
@@ -687,6 +761,7 @@ class WebForgeViewModel(application: Application) : AndroidViewModel(application
                         _activeProject.value = refreshed
                     }
                     _projectFiles.value = projectRepo.listFiles(project, _currentSubPath.value)
+                    refreshGitStatus()
                 }
             )
         }
@@ -761,6 +836,7 @@ class WebForgeViewModel(application: Application) : AndroidViewModel(application
                     )
                 } else tab
             }
+            _activeTabPath.value = relativePath
         } else {
             val name = relativePath.substringAfterLast('/')
             if (isTextEditable(name.substringAfterLast('.', ""))) {
@@ -771,9 +847,7 @@ class WebForgeViewModel(application: Application) : AndroidViewModel(application
                     savedContent = newContent
                 )
                 _openTabs.value = _openTabs.value + tab
-                if (_activeTabPath.value == null || name == "index.html" || name == "index.php") {
-                    _activeTabPath.value = tab.relativePath
-                }
+                _activeTabPath.value = tab.relativePath
             }
         }
     }

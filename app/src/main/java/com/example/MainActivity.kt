@@ -60,6 +60,7 @@ fun WebForgeApp(vm: WebForgeViewModel = viewModel()) {
     val networkLogs by vm.networkLogs.collectAsStateWithLifecycle()
     val agentState by vm.agentState.collectAsStateWithLifecycle()
     val openAgentSheetSignal by vm.openAgentSheetSignal.collectAsStateWithLifecycle()
+    val cloneProgress by vm.cloneProgress.collectAsStateWithLifecycle()
 
     val navController = rememberNavController()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -84,6 +85,7 @@ fun WebForgeApp(vm: WebForgeViewModel = viewModel()) {
                         language = settings.language,
                         githubUsername = settings.githubUsername,
                         githubToken = settings.githubToken,
+                        cloneProgress = cloneProgress,
                         onOpenProject = { proj ->
                             vm.openProject(proj.id)
                             navController.navigate(ScreenRoute.Workspace(proj.id, openManagerOnStart = true))
@@ -153,6 +155,8 @@ fun WebForgeApp(vm: WebForgeViewModel = viewModel()) {
                             onRevertAgentChanges = vm::revertAgentChanges,
                             onOpenFileByPath = vm::openFileByRelativePath,
                             onSaveAiOperatorConfig = vm::updateAiOperatorConfig,
+                            onUpdateAutoSwitchAi = vm::updateAutoSwitchAiProvider,
+                            onTestAiConnection = vm::testAiOperatorConnection,
                             onExitProject = {
                                 vm.closeProject()
                                 navController.popBackStack(ScreenRoute.Home, inclusive = false)
@@ -222,6 +226,8 @@ fun WebForgeApp(vm: WebForgeViewModel = viewModel()) {
                             onPullGit = vm::pullGit,
                             onPushGit = vm::pushGit,
                             onRefreshGit = vm::refreshGitStatus,
+                            onDiscardGitFile = vm::discardGitFile,
+                            onSaveGitHubCredentials = vm::saveGitHubCredentials,
                             onShowMessage = { msg ->
                                 scope.launch { snackbarHostState.showSnackbar(msg) }
                             }
@@ -262,7 +268,9 @@ fun WebForgeApp(vm: WebForgeViewModel = viewModel()) {
                         onUpdatePhpServerConfig = vm::updatePhpServerConfig,
                         onUpdateDarkThemeMode = vm::updateDarkThemeMode,
                         onUpdateLanguage = vm::updateLanguage,
-                        onUpdateAiOperatorConfig = vm::updateAiOperatorConfig
+                        onUpdateAiOperatorConfig = vm::updateAiOperatorConfig,
+                        onUpdateAutoSwitchAiProvider = vm::updateAutoSwitchAiProvider,
+                        onTestAiConnection = vm::testAiOperatorConnection
                     )
                 }
 

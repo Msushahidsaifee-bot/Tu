@@ -21,30 +21,62 @@ class AiProviderClient {
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
+        .readTimeout(90, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
         .build()
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
+    private val userAgent = "WebForge-Android/1.0"
+
+    suspend fun testConnection(
+        operator: AiOperator,
+        profile: AiProviderProfile
+    ): Result<String> = complete(
+        operator = operator,
+        profile = profile,
+        systemPrompt = "Reply with a single word: OK",
+        messages = listOf(AiChatMessage("user", "ping")),
+        maxOutputTokens = 32,
+        forceJsonMime = false
+    )
 
     suspend fun complete(
         operator: AiOperator,
         profile: AiProviderProfile,
         systemPrompt: String,
-        messages: List<AiChatMessage>
+        messages: List<AiChatMessage>,
+        maxOutputTokens: Int = 2048,
+        forceJsonMime: Boolean = true
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val apiKey = profile.apiKey.trim()
             require(apiKey.isNotEmpty()) {
-                "API Key is missing for ${operator.displayName}. Tap the AI Operator badge to add your key."
+                "No valid API key for ${operator.displayName}. Open AI Settings to add your key."
             }
             val model = profile.model.trim().ifBlank { operator.defaultModel }
-            val baseUrl = profile.baseUrl.trim().ifBlank { operator.defaultBaseUrl }.trimEnd('/')
+            val rawBaseUrl = profile.baseUrl.trim().ifBlank { operator.defaultBaseUrl }.trimEnd('/')
+            val baseUrl = normalizeBaseUrl(operator, rawBaseUrl)
 
             when (operator.protocol) {
-                "GEMINI" -> callGemini(baseUrl, model, apiKey, systemPrompt, messages)
-                "ANTHROPIC" -> callAnthropic(baseUrl, model, apiKey, systemPrompt, messages)
-                else -> callOpenAiCompatible(operator, baseUrl, model, apiKey, systemPrompt, messages)
+                "GEMINI" -> callGemini(baseUrl, model, apiKey, systemPrompt, messages, maxOutputTokens, forceJsonMime)
+                "ANTHROPIC" -> callAnthropic(baseUrl, model, apiKey, systemPrompt, messages, maxOutputTokens)
+                else -> callOpenAiCompatible(operator, baseUrl, model, apiKey, systemPrompt, messages, maxOutputTokens)
+            }
+        }
+    }
+
+    private fun normalizeBaseUrl(operator: AiOperator, raw: String): String {
+        if (raw.endsWith("/chat/completions") || raw.endsWith("/messages")) return raw
+        return when (operator) {
+            AiOperator.OPENROUTER -> {
+                if (raw.endsWith("/api/v1") || raw.endsWith("/v1")) raw else "$raw/api/v1"
+            }
+            AiOperator.GROQ -> {
+                if (raw.endsWith("/openai/v1") || raw.endsWith("/v1")) raw else "$raw/openai/v1"
+            }
+            AiOperator.GEMINI, AiOperator.CUSTOM -> raw
+            else -> {
+                if (raw.endsWith("/v1")) raw else "$raw/v1"
             }
         }
     }
@@ -54,9 +86,12 @@ class AiProviderClient {
         model: String,
         apiKey: String,
         systemPrompt: String,
-        messages: List<AiChatMessage>
+        messages: List<AiChatMessage>,
+        maxOutputTokens: Int,
+        forceJsonMime: Boolean
     ): String {
-        val url = "$baseUrl/models/$model:generateContent"
+        val cleanModel = model.removePrefix("models/")
+        val url = "$baseUrl/models/$cleanModel:generateContent"
         val contents = JSONArray()
         messages.forEach { msg ->
             contents.put(
@@ -76,7 +111,10 @@ class AiProviderClient {
                 "generationConfig",
                 JSONObject().apply {
                     put("temperature", 0.2)
-                    put("responseMimeType", "application/json")
+                    put("maxOutputTokens", maxOutputTokens)
+                    if (forceJsonMime) {
+                        put("responseMimeType", "application/json")
+                    }
                 }
             )
         }
@@ -85,6 +123,8 @@ class AiProviderClient {
             .url(url)
             .addHeader("x-goog-api-key", apiKey)
             .addHeader("Content-Type", "application/json")
+            .addHeader("Accept", "application/json")
+            .addHeader("User-Agent", userAgent)
             .post(payload.toString().toRequestBody(jsonMediaType))
             .build()
 
@@ -101,7 +141,7 @@ class AiProviderClient {
                 ?.optJSONObject(0)
                 ?.optString("text")
                 .orEmpty()
-            if (text.isBlank()) throw IllegalStateException("Empty response from Gemini ($model)")
+            if (text.isBlank()) throw IllegalStateException("Empty response from Gemini ($cleanModel)")
             return text
         }
     }
@@ -111,9 +151,10 @@ class AiProviderClient {
         model: String,
         apiKey: String,
         systemPrompt: String,
-        messages: List<AiChatMessage>
+        messages: List<AiChatMessage>,
+        maxOutputTokens: Int
     ): String {
-        val url = "$baseUrl/messages"
+        val url = if (baseUrl.endsWith("/messages")) baseUrl else "$baseUrl/messages"
         val msgArr = JSONArray()
         messages.forEach { msg ->
             msgArr.put(
@@ -125,7 +166,7 @@ class AiProviderClient {
         }
         val payload = JSONObject().apply {
             put("model", model)
-            put("max_tokens", 4096)
+            put("max_tokens", maxOutputTokens)
             put("temperature", 0.2)
             put("system", systemPrompt)
             put("messages", msgArr)
@@ -136,6 +177,8 @@ class AiProviderClient {
             .addHeader("x-api-key", apiKey)
             .addHeader("anthropic-version", "2023-06-01")
             .addHeader("Content-Type", "application/json")
+            .addHeader("Accept", "application/json")
+            .addHeader("User-Agent", userAgent)
             .post(payload.toString().toRequestBody(jsonMediaType))
             .build()
 
@@ -167,9 +210,17 @@ class AiProviderClient {
         model: String,
         apiKey: String,
         systemPrompt: String,
-        messages: List<AiChatMessage>
+        messages: List<AiChatMessage>,
+        maxOutputTokens: Int
     ): String {
         val url = if (baseUrl.endsWith("/chat/completions")) baseUrl else "$baseUrl/chat/completions"
+        val lowerModel = model.lowercase()
+        val isReasoningModel = lowerModel.startsWith("o1") ||
+            lowerModel.startsWith("o3") ||
+            lowerModel.startsWith("o4") ||
+            lowerModel.contains("reasoner") ||
+            lowerModel.contains("deepseek-r1")
+
         val msgArr = JSONArray().apply {
             put(JSONObject().apply {
                 put("role", "system")
@@ -182,21 +233,33 @@ class AiProviderClient {
                 })
             }
         }
+
         val payload = JSONObject().apply {
             put("model", model)
             put("messages", msgArr)
-            put("temperature", 0.2)
+            put("stream", false)
+            // Capping max_tokens prevents OpenRouter/AgentRouter from reserving 128K credits upfront!
+            if (operator == AiOperator.OPENAI && (lowerModel.startsWith("o1") || lowerModel.startsWith("o3") || lowerModel.startsWith("o4"))) {
+                put("max_completion_tokens", maxOutputTokens)
+            } else {
+                put("max_tokens", maxOutputTokens)
+            }
+            if (!isReasoningModel) {
+                put("temperature", 0.2)
+            }
         }
 
         val builder = Request.Builder()
             .url(url)
             .addHeader("Authorization", "Bearer $apiKey")
             .addHeader("Content-Type", "application/json")
+            .addHeader("Accept", "application/json")
+            .addHeader("User-Agent", userAgent)
             .post(payload.toString().toRequestBody(jsonMediaType))
 
         if (operator == AiOperator.OPENROUTER) {
             builder.addHeader("HTTP-Referer", "https://webforge.local")
-            builder.addHeader("X-Title", "WebForge IDE")
+            builder.addHeader("X-Title", "WebForge Studio")
         }
 
         client.newCall(builder.build()).execute().use { resp ->
@@ -204,24 +267,77 @@ class AiProviderClient {
             if (!resp.isSuccessful) {
                 throw IllegalStateException("${operator.displayName} HTTP ${resp.code}: ${extractErrorMessage(raw)}")
             }
-            val root = JSONObject(raw)
-            val text = root.optJSONArray("choices")
-                ?.optJSONObject(0)
-                ?.optJSONObject("message")
-                ?.optString("content")
-                .orEmpty()
-            if (text.isBlank()) throw IllegalStateException("Empty response from ${operator.displayName} ($model)")
-            return text
+            val parsedText = extractOpenAiChoiceText(raw)
+            if (parsedText.isBlank()) {
+                throw IllegalStateException("Empty response from ${operator.displayName} ($model)")
+            }
+            return parsedText
         }
     }
 
+    private fun extractOpenAiChoiceText(raw: String): String {
+        val trimmed = raw.trim()
+        // Handle accidental SSE stream chunks if router ignores stream=false
+        if (trimmed.startsWith("data:")) {
+            val sb = StringBuilder()
+            trimmed.lines().forEach { line ->
+                val data = line.removePrefix("data:").trim()
+                if (data.isNotEmpty() && data != "[DONE]") {
+                    runCatching {
+                        val chunk = JSONObject(data)
+                        val delta = chunk.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("delta")
+                        sb.append(delta?.optString("content").orEmpty())
+                    }
+                }
+            }
+            val result = stripThinkTags(sb.toString())
+            if (result.isNotBlank()) return result
+        }
+
+        val root = JSONObject(trimmed)
+        if (root.has("error")) {
+            throw IllegalStateException(extractErrorMessage(trimmed))
+        }
+        val choice = root.optJSONArray("choices")?.optJSONObject(0) ?: return ""
+        val message = choice.optJSONObject("message") ?: return choice.optString("text").orEmpty()
+
+        val rawContent = message.opt("content")
+        val contentText = when (rawContent) {
+            is String -> rawContent
+            is JSONArray -> buildString {
+                for (i in 0 until rawContent.length()) {
+                    val part = rawContent.opt(i)
+                    when (part) {
+                        is JSONObject -> append(part.optString("text", part.optString("content")))
+                        is String -> append(part)
+                    }
+                }
+            }
+            else -> ""
+        }
+
+        val cleaned = stripThinkTags(contentText)
+        if (cleaned.isNotBlank()) return cleaned
+
+        // Fallback if model returned text in reasoning_content / reasoning
+        val reasoning = message.optString("reasoning_content").ifBlank { message.optString("reasoning") }
+        return stripThinkTags(reasoning)
+    }
+
+    private fun stripThinkTags(text: String): String {
+        return text.replace(Regex("<think>[\\s\\S]*?</think>", RegexOption.IGNORE_CASE), "").trim()
+    }
+
     private fun extractErrorMessage(raw: String): String {
-        if (raw.isBlank()) return "Unknown error"
+        if (raw.isBlank()) return "Unknown server error"
         return runCatching {
             val obj = JSONObject(raw)
-            obj.optJSONObject("error")?.optString("message")?.takeIf { it.isNotBlank() }
+            val errObj = obj.optJSONObject("error")
+            val meta = errObj?.optJSONObject("metadata")?.optString("raw")?.takeIf { it.isNotBlank() }
+            val errMsg = errObj?.optString("message")?.takeIf { it.isNotBlank() }
                 ?: obj.optString("message").takeIf { it.isNotBlank() }
-                ?: raw.take(220)
-        }.getOrElse { raw.take(220) }
+                ?: obj.optString("detail").takeIf { it.isNotBlank() }
+            listOfNotNull(errMsg, meta).joinToString(" — ").ifBlank { raw.take(240) }
+        }.getOrElse { raw.take(240) }
     }
 }

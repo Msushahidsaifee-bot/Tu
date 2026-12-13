@@ -111,8 +111,15 @@ enum class AiOperator(
         displayName = "OpenRouter",
         protocol = "OPENAI",
         defaultBaseUrl = "https://openrouter.ai/api/v1",
-        defaultModel = "anthropic/claude-sonnet-4",
-        suggestedModels = listOf("anthropic/claude-sonnet-4", "google/gemini-2.5-pro", "openai/gpt-4o", "deepseek/deepseek-r1"),
+        defaultModel = "openai/gpt-4o-mini",
+        suggestedModels = listOf(
+            "openai/gpt-4o-mini",
+            "google/gemini-2.0-flash-001",
+            "deepseek/deepseek-chat-v3-0324:free",
+            "qwen/qwen-2.5-coder-32b-instruct:free",
+            "anthropic/claude-3.5-sonnet",
+            "anthropic/claude-sonnet-4"
+        ),
         keyHint = "sk-or-v1-..."
     ),
     AGENTROUTER(
@@ -175,7 +182,8 @@ data class AppSettings(
     val githubUsername: String = "",
     val githubToken: String = "",
     val selectedAiOperator: AiOperator = AiOperator.GEMINI,
-    val aiProfiles: Map<String, AiProviderProfile> = emptyMap()
+    val aiProfiles: Map<String, AiProviderProfile> = emptyMap(),
+    val autoSwitchAiProvider: Boolean = true
 ) {
     val symbolTokens: List<String>
         get() = symbolsBar.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
@@ -230,6 +238,13 @@ data class GitStatusInfo(
     val commits: List<GitCommitItem> = emptyList()
 )
 
+data class GitCloneProgress(
+    val isCloning: Boolean = false,
+    val repoName: String = "",
+    val stageTitle: String = "Connecting to repository...",
+    val progress: Float? = null
+)
+
 enum class AgentStepStatus { RUNNING, DONE, ERROR, FIXED }
 
 data class AgentStepLog(
@@ -245,7 +260,20 @@ enum class AgentChangeType { CREATED, EDITED, DELETED }
 data class AgentFileChange(
     val path: String,
     val type: AgentChangeType,
-    val summary: String = ""
+    val summary: String = "",
+    val liveSnippet: String = "",
+    val addedLines: Int = 0,
+    val removedLines: Int = 0
+)
+
+data class AgentHistoryEntry(
+    val id: Long,
+    val prompt: String,
+    val operatorName: String,
+    val modelName: String,
+    val summary: String,
+    val changedFilesCount: Int,
+    val timestamp: String
 )
 
 data class BrowserTestReport(
@@ -263,8 +291,10 @@ data class AgentSessionState(
     val isRunning: Boolean = false,
     val userPrompt: String = "",
     val activeStatusLabel: String = "",
+    val liveWritingPath: String? = null,
     val steps: List<AgentStepLog> = emptyList(),
     val changedFiles: List<AgentFileChange> = emptyList(),
+    val history: List<AgentHistoryEntry> = emptyList(),
     val hostedUrl: String? = null,
     val lastTestReport: BrowserTestReport? = null,
     val finalSummary: String? = null,

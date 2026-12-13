@@ -36,14 +36,14 @@ import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Save
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -57,6 +57,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -67,18 +68,21 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import androidx.compose.runtime.LaunchedEffect
 import com.example.editor.SyntaxHighlighter
 import com.example.model.AgentSessionState
 import com.example.model.AiOperator
@@ -89,9 +93,9 @@ import com.example.model.ProjectFileItem
 import com.example.model.WebProject
 import com.example.server.ServerState
 import com.example.ui.theme.EditorSyntaxColors
+import com.example.ui.theme.GitUntrackedSage
 import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.LocalIsDarkTheme
-import java.io.File
 
 @Composable
 fun WorkspaceScreen(
@@ -113,6 +117,8 @@ fun WorkspaceScreen(
     onRevertAgentChanges: () -> Unit,
     onOpenFileByPath: (String) -> Unit,
     onSaveAiOperatorConfig: (AiOperator, String, String, String) -> Unit,
+    onUpdateAutoSwitchAi: (Boolean) -> Unit,
+    onTestAiConnection: (AiOperator, String, String, String, (Result<String>) -> Unit) -> Unit,
     onExitProject: () -> Unit,
     onRunPreview: () -> Unit,
     onStartServer: () -> Unit,
@@ -147,10 +153,12 @@ fun WorkspaceScreen(
     onPullGit: () -> Unit,
     onPushGit: () -> Unit,
     onRefreshGit: () -> Unit,
+    onDiscardGitFile: (String) -> Unit,
+    onSaveGitHubCredentials: (String, String) -> Unit,
     onShowMessage: (String) -> Unit
 ) {
-    var showManagerOverlay by remember { mutableStateOf(initialShowManager) }
-    var showAgentOverlay by remember { mutableStateOf(false) }
+    var showDrawer by remember { mutableStateOf(initialShowManager) }
+    var activeDrawerTab by remember { mutableStateOf(WorkspaceDrawerTab.FILES) }
     var showOverflowMenu by remember { mutableStateOf(false) }
     var showJumpDialog by remember { mutableStateOf(false) }
     var showFindReplace by remember { mutableStateOf(false) }
@@ -160,8 +168,8 @@ fun WorkspaceScreen(
 
     LaunchedEffect(openAgentSheetSignal) {
         if (openAgentSheetSignal) {
-            showManagerOverlay = false
-            showAgentOverlay = true
+            activeDrawerTab = WorkspaceDrawerTab.AI
+            showDrawer = true
             onConsumeOpenAgentSheetSignal()
         }
     }
@@ -170,10 +178,10 @@ fun WorkspaceScreen(
     val isDark = LocalIsDarkTheme.current
 
     BackHandler {
-        when {
-            showAgentOverlay -> showAgentOverlay = false
-            showManagerOverlay -> showManagerOverlay = false
-            else -> onExitProject()
+        if (showDrawer) {
+            showDrawer = false
+        } else {
+            onExitProject()
         }
     }
 
@@ -188,129 +196,145 @@ fun WorkspaceScreen(
                 .imePadding()
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
-                // Editor Top App Bar
-                Surface(
-                    color = MaterialTheme.colorScheme.surface,
-                    tonalElevation = 2.dp
+                // Minimalist Top App Bar (Android Code Studio Frame 00:00)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.background)
+                        .padding(horizontal = 6.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    IconButton(
+                        onClick = { showDrawer = true },
+                        modifier = Modifier.testTag("open_project_drawer_handle")
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = project.name,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
+                        Icon(
+                            imageVector = Icons.Default.Menu,
+                            contentDescription = "Open Studio Drawer",
+                            tint = MaterialTheme.colorScheme.onBackground
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.weight(1f))
+
+                    IconButton(
+                        onClick = onRunPreview,
+                        modifier = Modifier.testTag("run_preview_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.PlayArrow,
+                            contentDescription = "Run Website",
+                            tint = GitUntrackedSage
+                        )
+                    }
+
+                    IconButton(
+                        onClick = {
+                            activeDrawerTab = WorkspaceDrawerTab.AI
+                            showDrawer = true
+                        },
+                        modifier = Modifier.testTag("editor_ai_agent_button")
+                    ) {
+                        if (agentState.isRunning) {
+                            CircularProgressIndicator(
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(19.dp),
+                                color = MaterialTheme.colorScheme.primary
                             )
-                            Text(
-                                text = activeTab?.let { "${it.cursorLine}:${it.cursorColumn}" } ?: "0:0",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                        } else {
+                            Icon(
+                                imageVector = Icons.Default.AutoAwesome,
+                                contentDescription = "AI Agent",
+                                tint = MaterialTheme.colorScheme.primary
                             )
                         }
+                    }
 
+                    IconButton(
+                        onClick = { showFindReplace = !showFindReplace },
+                        modifier = Modifier.testTag("editor_search_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = "Search",
+                            tint = MaterialTheme.colorScheme.onBackground
+                        )
+                    }
+
+                    IconButton(
+                        onClick = onSave,
+                        enabled = activeTab != null,
+                        modifier = Modifier.testTag("editor_save_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Save,
+                            contentDescription = "Save",
+                            tint = if (activeTab?.isDirty == true) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    Box {
                         IconButton(
-                            onClick = onUndo,
-                            enabled = activeTab?.undoStack?.isNotEmpty() == true,
-                            modifier = Modifier.testTag("editor_undo_button")
+                            onClick = { showOverflowMenu = true },
+                            modifier = Modifier.testTag("editor_more_button")
                         ) {
                             Icon(
-                                imageVector = Icons.AutoMirrored.Filled.Undo,
-                                contentDescription = "Undo"
+                                Icons.Default.MoreVert,
+                                contentDescription = "Editor Options",
+                                tint = MaterialTheme.colorScheme.onBackground
                             )
                         }
-                        IconButton(
-                            onClick = onRedo,
-                            enabled = activeTab?.redoStack?.isNotEmpty() == true,
-                            modifier = Modifier.testTag("editor_redo_button")
+                        DropdownMenu(
+                            expanded = showOverflowMenu,
+                            onDismissRequest = { showOverflowMenu = false }
                         ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.Redo,
-                                contentDescription = "Redo"
+                            DropdownMenuItem(
+                                text = { Text("Undo") },
+                                leadingIcon = { Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = null) },
+                                enabled = activeTab?.undoStack?.isNotEmpty() == true,
+                                onClick = { showOverflowMenu = false; onUndo() }
                             )
-                        }
-                        IconButton(
-                            onClick = { showAgentOverlay = true },
-                            modifier = Modifier.testTag("editor_ai_agent_button")
-                        ) {
-                            if (agentState.isRunning) {
-                                CircularProgressIndicator(
-                                    strokeWidth = 2.dp,
-                                    modifier = Modifier.size(20.dp),
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Default.AutoAwesome,
-                                    contentDescription = "Antigravity AI Assistant",
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                        }
-
-                        IconButton(
-                            onClick = onSave,
-                            enabled = activeTab != null,
-                            modifier = Modifier.testTag("editor_save_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Save,
-                                contentDescription = "Save",
-                                tint = if (activeTab?.isDirty == true) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.onSurfaceVariant
+                            DropdownMenuItem(
+                                text = { Text("Redo") },
+                                leadingIcon = { Icon(Icons.AutoMirrored.Filled.Redo, contentDescription = null) },
+                                enabled = activeTab?.redoStack?.isNotEmpty() == true,
+                                onClick = { showOverflowMenu = false; onRedo() }
                             )
-                        }
-
-                        Box {
-                            IconButton(
-                                onClick = { showOverflowMenu = true },
-                                modifier = Modifier.testTag("editor_more_button")
-                            ) {
-                                Icon(Icons.Default.MoreVert, contentDescription = "Editor Options")
-                            }
-                            DropdownMenu(
-                                expanded = showOverflowMenu,
-                                onDismissRequest = { showOverflowMenu = false }
-                            ) {
-                                DropdownMenuItem(
-                                    text = { Text("Format") },
-                                    onClick = { showOverflowMenu = false; onFormat() }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Jump To Line") },
-                                    onClick = { showOverflowMenu = false; showJumpDialog = true }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Find & Replace") },
-                                    onClick = { showOverflowMenu = false; showFindReplace = !showFindReplace }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Document") },
-                                    onClick = { showOverflowMenu = false; onOpenDocs() }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Close") },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        activeTab?.let { onCloseTab(it.relativePath) }
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Close Others") },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        activeTab?.let { onCloseOtherTabs(it.relativePath) }
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Close All") },
-                                    onClick = { showOverflowMenu = false; onCloseAllTabs() }
-                                )
-                            }
+                            DropdownMenuItem(
+                                text = { Text("Format Code") },
+                                onClick = { showOverflowMenu = false; onFormat() }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Jump To Line") },
+                                onClick = { showOverflowMenu = false; showJumpDialog = true }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Documentation") },
+                                onClick = { showOverflowMenu = false; onOpenDocs() }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Close Tab") },
+                                onClick = {
+                                    showOverflowMenu = false
+                                    activeTab?.let { onCloseTab(it.relativePath) }
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Close Others") },
+                                onClick = {
+                                    showOverflowMenu = false
+                                    activeTab?.let { onCloseOtherTabs(it.relativePath) }
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Close All") },
+                                onClick = { showOverflowMenu = false; onCloseAllTabs() }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Exit Project") },
+                                onClick = { showOverflowMenu = false; onExitProject() }
+                            )
                         }
                     }
                 }
@@ -320,8 +344,8 @@ fun WorkspaceScreen(
                     LazyRow(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(MaterialTheme.colorScheme.surface)
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                            .background(MaterialTheme.colorScheme.background)
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         items(openTabs, key = { it.relativePath }) { tab ->
@@ -332,7 +356,7 @@ fun WorkspaceScreen(
                                 else MaterialTheme.colorScheme.surfaceVariant,
                                 border = BorderStroke(
                                     1.dp,
-                                    if (selected) MaterialTheme.colorScheme.primary
+                                    if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)
                                     else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
                                 ),
                                 modifier = Modifier
@@ -346,14 +370,14 @@ fun WorkspaceScreen(
                                     Icon(
                                         imageVector = Icons.Default.Description,
                                         contentDescription = null,
-                                        modifier = Modifier.size(15.dp),
+                                        modifier = Modifier.size(14.dp),
                                         tint = if (selected) MaterialTheme.colorScheme.primary
                                         else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
                                         text = if (tab.isDirty) "${tab.name} *" else tab.name,
-                                        style = MaterialTheme.typography.bodyMedium,
+                                        style = MaterialTheme.typography.bodySmall,
                                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
@@ -372,9 +396,7 @@ fun WorkspaceScreen(
                     }
                 }
 
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-
-                // Main Code Editor Surface
+                // Main Minimalist Editor Surface
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -382,26 +404,50 @@ fun WorkspaceScreen(
                 ) {
                     if (activeTab == null) {
                         Column(
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 24.dp),
                             verticalArrangement = Arrangement.Center,
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Code,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(48.dp)
-                            )
-                            Spacer(modifier = Modifier.height(12.dp))
                             Text(
-                                text = "No File Open",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface
+                                text = project.name,
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onBackground
                             )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            TextButton(onClick = { showManagerOverlay = true }) {
-                                Text("Open Project Files")
-                            }
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text(
+                                text = buildAnnotatedString {
+                                    append("Open the left drawer for ")
+                                    withStyle(SpanStyle(textDecoration = TextDecoration.Underline, color = MaterialTheme.colorScheme.primary)) {
+                                        append("files")
+                                    }
+                                    append(".")
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.clickable {
+                                    activeDrawerTab = WorkspaceDrawerTab.FILES
+                                    showDrawer = true
+                                }
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = buildAnnotatedString {
+                                    append("Open ")
+                                    withStyle(SpanStyle(textDecoration = TextDecoration.Underline, color = MaterialTheme.colorScheme.primary)) {
+                                        append("AI Agent")
+                                    }
+                                    append(" or tap Play for live output.")
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.clickable {
+                                    activeDrawerTab = WorkspaceDrawerTab.AI
+                                    showDrawer = true
+                                }
+                            )
                         }
                     } else {
                         CodeEditorArea(
@@ -413,45 +459,61 @@ fun WorkspaceScreen(
                         )
                     }
 
-                    // Edge Project Drawer Handle (matching HopWeb left-edge hamburger pill)
+                    // Bottom Status Pill (Android Code Studio "BUILD SUCCESSFUL" pill style)
+                    val statusBannerText = when {
+                        agentState.isRunning -> "AI: ${agentState.activeStatusLabel.ifBlank { "Working..." }}"
+                        agentState.changedFiles.isNotEmpty() -> "AI SYNCED ${agentState.changedFiles.size} FILE(S) • TAP TO VIEW"
+                        serverState.isRunning -> "SERVER READY at ${serverState.localUrl}"
+                        else -> "OPEN DRAWER FOR FILES, GIT & AI"
+                    }
                     Surface(
-                        onClick = { showManagerOverlay = true },
-                        shape = RoundedCornerShape(topEnd = 22.dp, bottomEnd = 22.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
-                        shadowElevation = 4.dp,
+                        onClick = {
+                            activeDrawerTab = if (agentState.isRunning || agentState.changedFiles.isNotEmpty()) {
+                                WorkspaceDrawerTab.AI
+                            } else {
+                                WorkspaceDrawerTab.SERVER
+                            }
+                            showDrawer = true
+                        },
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.92f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
                         modifier = Modifier
-                            .align(Alignment.CenterStart)
-                            .size(width = 42.dp, height = 44.dp)
-                            .testTag("open_project_drawer_handle")
+                            .align(Alignment.BottomCenter)
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                            .testTag("studio_status_pill")
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Default.Menu,
-                                contentDescription = "Open Project Manager",
-                                tint = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.size(22.dp)
+                        Column(
+                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                text = statusBannerText,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = activeTab?.let { "${it.relativePath} (${it.cursorLine}:${it.cursorColumn})" }
+                                    ?: "Tap to open AI Agent, Server & Git tools.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
                 }
 
-                // Bottom Symbols Bar + Run Play Button
-                Surface(
-                    color = MaterialTheme.colorScheme.surface,
-                    tonalElevation = 4.dp
-                ) {
-                    Column {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
+                // Symbols Bar (only when an open editor tab is active)
+                if (activeTab != null) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 2.dp
+                    ) {
+                        Column {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
                             Row(
                                 modifier = Modifier
-                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .height(46.dp)
                                     .horizontalScroll(rememberScrollState())
                                     .padding(horizontal = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically
@@ -464,13 +526,13 @@ fun WorkspaceScreen(
                                     Text(
                                         text = "Func",
                                         style = MaterialTheme.typography.labelLarge,
-                                        color = MaterialTheme.colorScheme.secondary
+                                        color = MaterialTheme.colorScheme.primary
                                     )
                                 }
 
                                 IconButton(
                                     onClick = { onInsertSnippet("    ") },
-                                    modifier = Modifier.size(40.dp)
+                                    modifier = Modifier.size(38.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Filled.KeyboardTab,
@@ -485,103 +547,85 @@ fun WorkspaceScreen(
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(8.dp))
                                             .clickable { onInsertSnippet(symbol) }
-                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                            .padding(horizontal = 11.dp, vertical = 8.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Text(
                                             text = symbol,
                                             fontFamily = JetBrainsMono,
-                                            fontSize = 15.sp,
+                                            fontSize = 14.sp,
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
-                                    }
-                                }
-                            }
-
-                            Surface(
-                                onClick = onRunPreview,
-                                shape = RoundedCornerShape(10.dp),
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier
-                                    .padding(end = 6.dp)
-                                    .size(44.dp)
-                                    .testTag("run_preview_button")
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Default.PlayArrow,
-                                        contentDescription = "Run Website",
-                                        tint = MaterialTheme.colorScheme.onPrimary
-                                    )
-                                }
-                            }
-                        }
-
-                        // Find & Replace Bar
-                        AnimatedVisibility(visible = showFindReplace) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                                    .padding(horizontal = 12.dp, vertical = 8.dp)
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    OutlinedTextField(
-                                        value = findQuery,
-                                        onValueChange = { findQuery = it },
-                                        placeholder = { Text("Find Text") },
-                                        singleLine = true,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    TextButton(onClick = {
-                                        if (activeTab != null && findQuery.isNotEmpty()) {
-                                            val start = (activeTab.cursorIndex + 1).coerceAtMost(activeTab.content.length)
-                                            var idx = activeTab.content.indexOf(findQuery, start, ignoreCase = true)
-                                            if (idx < 0) idx = activeTab.content.indexOf(findQuery, 0, ignoreCase = true)
-                                            if (idx >= 0) onCursorChange(idx)
-                                            else onShowMessage("No match found")
-                                        }
-                                    }) {
-                                        Text("NEXT")
-                                    }
-                                }
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    OutlinedTextField(
-                                        value = replaceQuery,
-                                        onValueChange = { replaceQuery = it },
-                                        placeholder = { Text("Replace Text") },
-                                        singleLine = true,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    TextButton(onClick = { onReplaceAll(findQuery, replaceQuery) }) {
-                                        Text("REP ALL")
-                                    }
-                                    IconButton(onClick = { showFindReplace = false }) {
-                                        Icon(Icons.Default.Close, contentDescription = "Close Find & Replace")
                                     }
                                 }
                             }
                         }
                     }
                 }
+
+                // Find & Replace Bar
+                AnimatedVisibility(visible = showFindReplace) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(
+                                value = findQuery,
+                                onValueChange = { findQuery = it },
+                                placeholder = { Text("Find Text") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            TextButton(onClick = {
+                                if (activeTab != null && findQuery.isNotEmpty()) {
+                                    val start = (activeTab.cursorIndex + 1).coerceAtMost(activeTab.content.length)
+                                    var idx = activeTab.content.indexOf(findQuery, start, ignoreCase = true)
+                                    if (idx < 0) idx = activeTab.content.indexOf(findQuery, 0, ignoreCase = true)
+                                    if (idx >= 0) onCursorChange(idx)
+                                    else onShowMessage("No match found")
+                                }
+                            }) { Text("NEXT") }
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(
+                                value = replaceQuery,
+                                onValueChange = { replaceQuery = it },
+                                placeholder = { Text("Replace Text") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            TextButton(onClick = { onReplaceAll(findQuery, replaceQuery) }) { Text("REP ALL") }
+                            IconButton(onClick = { showFindReplace = false }) {
+                                Icon(Icons.Default.Close, contentDescription = "Close Find & Replace")
+                            }
+                        }
+                    }
+                }
             }
 
-            // Full Project Workspace Manager Overlay
-            if (showManagerOverlay) {
+            // Android Code Studio Left Navigation Drawer (Files | Server | Git | AI)
+            if (showDrawer) {
                 ProjectWorkspaceSheet(
                     project = project,
+                    settings = settings,
                     serverState = serverState,
                     currentSubPath = currentSubPath,
                     projectFiles = projectFiles,
                     gitStatus = gitStatus,
-                    onCollapseToEditor = { showManagerOverlay = false },
+                    agentState = agentState,
+                    activeDrawerTab = activeDrawerTab,
+                    onSelectDrawerTab = { activeDrawerTab = it },
+                    onCollapseToEditor = { showDrawer = false },
                     onExitProject = onExitProject,
                     onStartServer = onStartServer,
                     onVisitServer = {
-                        showManagerOverlay = false
+                        showDrawer = false
                         onRunPreview()
                     },
                     onInitializeDatabase = onInitializeDatabase,
@@ -594,8 +638,9 @@ fun WorkspaceScreen(
                     onDeleteFile = onDeleteFile,
                     onOpenFile = { item ->
                         onOpenFile(item)
-                        if (!item.isDirectory) showManagerOverlay = false
+                        if (!item.isDirectory) showDrawer = false
                     },
+                    onOpenFileByPath = onOpenFileByPath,
                     onShareZip = onShareZip,
                     onSaveZipToUri = onSaveZipToUri,
                     onInitGit = onInitGit,
@@ -604,23 +649,16 @@ fun WorkspaceScreen(
                     onPullGit = onPullGit,
                     onPushGit = onPushGit,
                     onRefreshGit = onRefreshGit,
+                    onDiscardGitFile = onDiscardGitFile,
+                    onSaveGitHubCredentials = onSaveGitHubCredentials,
+                    onRunAgentTask = onRunAgentTask,
+                    onStopAgentTask = onStopAgentTask,
+                    onClearAgentSession = onClearAgentSession,
+                    onRevertAgentChanges = onRevertAgentChanges,
+                    onSaveAiOperatorConfig = onSaveAiOperatorConfig,
+                    onUpdateAutoSwitchAi = onUpdateAutoSwitchAi,
+                    onTestAiConnection = onTestAiConnection,
                     onShowMessage = onShowMessage
-                )
-            }
-
-            // Antigravity AI Assistant Sheet Overlay
-            if (showAgentOverlay) {
-                AntigravityAgentSheet(
-                    settings = settings,
-                    agentState = agentState,
-                    onDismiss = { showAgentOverlay = false },
-                    onRunTask = onRunAgentTask,
-                    onStopTask = onStopAgentTask,
-                    onClearSession = onClearAgentSession,
-                    onRevertChanges = onRevertAgentChanges,
-                    onOpenChangedFile = onOpenFileByPath,
-                    onOpenPreview = onRunPreview,
-                    onSaveOperatorConfig = onSaveAiOperatorConfig
                 )
             }
         }
@@ -646,9 +684,7 @@ fun WorkspaceScreen(
                     val target = lineInput.toIntOrNull()
                     if (target != null && target > 0) onJumpToLine(target)
                     showJumpDialog = false
-                }) {
-                    Text("OK")
-                }
+                }) { Text("OK") }
             },
             dismissButton = {
                 TextButton(onClick = { showJumpDialog = false }) { Text("CANCEL") }
@@ -727,7 +763,7 @@ private fun CodeEditorArea(
         }
     }
 
-    var localFieldValue by remember(tab.relativePath, tab.content, tab.cursorIndex) {
+    var localFieldValue by remember(tab.relativePath) {
         mutableStateOf(
             TextFieldValue(
                 text = tab.content,
@@ -736,12 +772,21 @@ private fun CodeEditorArea(
         )
     }
 
+    // Real-time synchronization whenever AI Agent or Undo/Redo/Format updates tab.content
+    LaunchedEffect(tab.relativePath, tab.content) {
+        if (localFieldValue.text != tab.content) {
+            localFieldValue = TextFieldValue(
+                text = tab.content,
+                selection = TextRange(tab.cursorIndex.coerceIn(0, tab.content.length))
+            )
+        }
+    }
+
     Row(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(vScroll)
     ) {
-        // Line numbers gutter
         Column(
             modifier = Modifier
                 .background(gutterColor)

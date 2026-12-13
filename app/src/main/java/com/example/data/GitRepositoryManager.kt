@@ -20,7 +20,8 @@ class GitRepositoryManager {
         targetDir: File,
         branch: String? = null,
         username: String = "",
-        password: String = ""
+        password: String = "",
+        onProgress: (stage: String, progress: Float?) -> Unit = { _, _ -> }
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val cleanUrl = remoteUrl.trim()
@@ -30,9 +31,49 @@ class GitRepositoryManager {
             if (targetDir.exists()) targetDir.deleteRecursively()
             targetDir.mkdirs()
 
+            onProgress("Connecting to remote...", null)
+
+            val monitor = object : org.eclipse.jgit.lib.ProgressMonitor {
+                private var currentTask = "Cloning repository..."
+                private var totalWork = 0
+                private var completedWork = 0
+                private var lastEmitMs = 0L
+
+                override fun start(totalTasks: Int) {}
+
+                override fun beginTask(title: String?, totalWork: Int) {
+                    currentTask = title?.takeIf { it.isNotBlank() } ?: "Cloning..."
+                    this.totalWork = totalWork
+                    this.completedWork = 0
+                    val frac = if (totalWork > 0) 0f else null
+                    onProgress(currentTask, frac)
+                }
+
+                override fun update(completed: Int) {
+                    completedWork += completed
+                    val now = System.currentTimeMillis()
+                    if (now - lastEmitMs > 120L || (totalWork > 0 && completedWork >= totalWork)) {
+                        lastEmitMs = now
+                        val frac = if (totalWork > 0) {
+                            (completedWork.toFloat() / totalWork.toFloat()).coerceIn(0f, 1f)
+                        } else null
+                        onProgress(currentTask, frac)
+                    }
+                }
+
+                override fun endTask() {
+                    if (totalWork > 0) {
+                        onProgress(currentTask, 1f)
+                    }
+                }
+
+                override fun isCancelled(): Boolean = false
+            }
+
             val cmd = Git.cloneRepository()
                 .setURI(cleanUrl)
                 .setDirectory(targetDir)
+                .setProgressMonitor(monitor)
 
             if (!branch.isNullOrBlank()) {
                 cmd.setBranch(branch.trim())
@@ -151,6 +192,21 @@ class GitRepositoryManager {
                     cmd.call()
                     "Pushed changes to origin"
                 }
+            }
+        }
+
+    suspend fun discardFileChanges(projectDir: File, relativePath: String): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                Git.open(projectDir).use { git ->
+                    val status = git.status().addPath(relativePath).call()
+                    if (status.untracked.contains(relativePath)) {
+                        File(projectDir, relativePath).delete()
+                    } else {
+                        git.checkout().addPath(relativePath).call()
+                    }
+                }
+                Unit
             }
         }
 }
